@@ -126,11 +126,7 @@ Strs:{
   .cons(i: Info, l: List[Info]): List[Info] -> this.oneInfo i ++ l;
   .noInfos: List[Info] -> {};
   }
-Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> Block#[Opt[Proj]]
-  .let[List[Proj]] found= {projs.flow.filter{p -> p.path == path}.list}
-  .if{found.isEmpty} .return{{}}
-  .return{Opts#(found.get 0)}
-  }
+Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> projs.flow.filter{p -> p.path == path}.getOpt }
 NamedOf:{
   #(names: Info): List[Named] -> this.of(names.softMap.get "busy", True) ++ (this.of(names.softMap.get "available", False));
   .of(names: Info, busy: Bool): List[Named] -> names.softMap.flow{k, e -> Nameds#(k, e.softMsg, busy)}.list;
@@ -362,7 +358,7 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], 
   }
 RemoveItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
   .if{i >= (listed.size)} .return{mm}
-  .return{RemoveItems#(mm.item{:: .text("Remove " + (listed.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed.without i)}}}, g, p, main, listed, i + 1)}
+  .return{RemoveItems#(mm.item{:: .text("Remove " + (listed.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed.flow.filter{t -> t != (listed.get i)}.list)}}}, g, p, main, listed, i + 1)}
   }
 
 DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
