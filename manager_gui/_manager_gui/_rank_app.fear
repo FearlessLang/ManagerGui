@@ -344,12 +344,11 @@ Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], sel: Opt[Proj], i: Nat): m
 MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
   .if{p.busy} .return{h.button{:: .text "Terminate" .action{g.send{m -> m.terminate(p.name)}}}}
   .if{(d.state != "upToDate") || {d.mains.isEmpty} || {p.kind != "code"}} .return{h.button{:: .text "Compile" .action{g.send{m -> m.compile(p.name)}}}}
-  .return{h.button{b -> b .text "Run" .action{b.openMenu{mm -> RunItems#(mm, g, p, d.mains, 0)}}}}
+  .return{h.button{b -> b .text "Run" .action{b.openMenu{mm -> MenuItems#(mm, g, d.mains.flow.map{main -> Asks#(main, {m -> m.run(p.name, main)})}.list, 0)}}}}
   }
-RunItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, mains: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
-  .if{i >= (mains.size)} .return{mm}
-  .let main= {mains.get i}
-  .return{RunItems#(mm.item{:: .text main .action{g.send{m -> m.run(p.name, main)}}}, g, p, mains, i + 1)}
+MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask], i: Nat): mut Menu -> Block#[mut Menu]
+  .if{i >= (items.size)} .return{mm}
+  .return{MenuItems#(mm.item{:: .text(items.get(i).caption) .action{g.send(items.get(i).cmd)}}, g, items, i + 1)}
   }
 
 AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
@@ -359,16 +358,12 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], 
   .let[List[Str]] shown= {listed.isEmpty ? { .then -> Lists#("base.NoManager"); .else -> listed }}
   .return{AttenuatorRows#(a.pane{:: .centered(False)
     .label{:: .text(main + ":" + (Strs.join(shown, 0)))}
-    .button{b -> b .text "Change" .action{b.openMenu{mm -> AddItems#(RemoveItems#(mm, g, p, main, listed, 0), g, p, main, listed, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.list, 0)}}}
+    .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(RemoveItems#(mm, g, p, main, listed, 0), g, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list, 0)}}}
     .pack}, g, p, d, mains, i + 1)}
   }
 RemoveItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
   .if{i >= (listed.size)} .return{mm}
   .return{RemoveItems#(mm.item{:: .text("Remove " + (listed.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed.without i)}}}, g, p, main, listed, i + 1)}
-  }
-AddItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], more: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
-  .if{i >= (more.size)} .return{mm}
-  .return{AddItems#(mm.item{:: .text("Add " + (more.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed ++ (Lists#(more.get i)))}}}, g, p, main, listed, more, i + 1)}
   }
 
 DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
@@ -379,10 +374,6 @@ DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[St
   .return{DataRows#(a.pane{r -> Block#[mut Pane]
     .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
     .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
-    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MountItems#(mm, g, p, type, data, 0)}}}.pack}
+    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list, 0)}}}.pack}
     }, g, p, projs, types, i + 1)}
-  }
-MountItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, type: Str, data: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
-  .if{i >= (data.size)} .return{mm}
-  .return{MountItems#(mm.item{:: .text(data.get i) .action{g.send{m -> m.mount(p.name, type, data.get i)}}}, g, p, type, data, i + 1)}
   }
