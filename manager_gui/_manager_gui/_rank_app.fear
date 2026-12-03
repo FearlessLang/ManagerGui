@@ -293,13 +293,13 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let h= {header!.clear}
       .do{NoSections#(tabs!)}
       .if{refused.get.isEmpty.not} .return{Block#(t
-        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 980 .height 560}
-        .button{:: .text "Close" .action{self.closeError}}, Void)}
+        .button{:: .text "Close" .action{self.closeError}}
+        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 980 .height 560}.pack, Void)}
       .if{asked.get.isSome} .return{Block#(t
         .label{:: .text(asked.get!.caption)}
         .button{:: .text "Yes" .action{self.send(asked.get!.cmd)}}
-        .button{:: .text "No" .action{self.back}}, Void)}
-      .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}, Void)}
+        .button{:: .text "No" .action{self.back}}.pack, Void)}
+      .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
       .let sel= {self.selectedProj}
       .do{Block#(Tiles#(w, self, projs.get, sel, 0), Void)}
       .if{sel.isEmpty} .return{Void}
@@ -325,12 +325,12 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
     .pane{:: .centered(False) .label{:: .text(p.path)}
       .button{:: .text "Forget" .action{g.ask(Asks#("Forget this fearless project? This window has no way to register a fearless project.", {m -> m.forget(p.name)}))}}
       .button{:: .text "Delete cache" .action{g.send{m -> m.deleteCache(p.name)}}}
-      }
+      .pack}
     .pane{:: .centered(False) .label{:: .text("Kind: " + (p.kind))}
       .button{:: .text "idle" .action{g.send{m -> m.kindIdle(p.name)}}}
       .button{:: .text "code" .action{g.send{m -> m.kindCode(p.name)}}}
       .button{:: .text "data" .action{g.send{m -> m.kindData(p.name)}}}
-      }
+      .pack}
     }
   }
 
@@ -360,7 +360,7 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], 
   .return{AttenuatorRows#(a.pane{:: .centered(False)
     .label{:: .text(main + ":" + (Strs.join(shown, 0)))}
     .button{b -> b .text "Change" .action{b.openMenu{mm -> AddItems#(RemoveItems#(mm, g, p, main, listed, 0), g, p, main, listed, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.list, 0)}}}
-    }, g, p, d, mains, i + 1)}
+    .pack}, g, p, d, mains, i + 1)}
   }
 RemoveItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
   .if{i >= (listed.size)} .return{mm}
@@ -379,7 +379,7 @@ DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[St
   .return{DataRows#(a.pane{r -> Block#[mut Pane]
     .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
     .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
-    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MountItems#(mm, g, p, type, data, 0)}}}}
+    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MountItems#(mm, g, p, type, data, 0)}}}.pack}
     }, g, p, projs, types, i + 1)}
   }
 MountItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, type: Str, data: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
