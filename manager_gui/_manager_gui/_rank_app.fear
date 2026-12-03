@@ -82,7 +82,7 @@ StateText:{ #(state: Str): Str -> Block#[Str]
 Out:{ .path: Str; .text: Str; }
 Outs:{
   #(path: Str, text: Str): Out -> { .path -> path; .text -> text; };
-  .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.list.flow.fold({""}, {a, b -> a + b});
+  .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.join("");
   .with(outs: List[Out], path: Str, text: Str): List[Out] -> outs.flow.filter{o -> o.path != path}.list ++ (Lists#(this#(path, text)));
   }
 
@@ -125,7 +125,6 @@ Strs:{
   .pkgs(pk: Info): List[Str] -> this.one "base" ++ (this.of(pk.softMap.get "upToDate"));
   .cons(i: Info, l: List[Info]): List[Info] -> this.oneInfo i ++ l;
   .noInfos: List[Info] -> {};
-  .join(l: List[Str], i: Nat): Str -> (i >= (l.size)) ? { .then -> ""; .else -> " " + (l.get i) + (this.join(l, i + 1)) };
   }
 Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> Block#[Opt[Proj]]
   .let[List[Proj]] found= {projs.flow.filter{p -> p.path == path}.list}
@@ -357,7 +356,7 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], 
   .let[List[Str]] listed= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
   .let[List[Str]] shown= {listed.isEmpty ? { .then -> Lists#("base.NoManager"); .else -> listed }}
   .return{AttenuatorRows#(a.pane{:: .centered(False)
-    .label{:: .text(main + ":" + (Strs.join(shown, 0)))}
+    .label{:: .text(main + ": " + (shown.flow.join(" ")))}
     .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(RemoveItems#(mm, g, p, main, listed, 0), g, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list, 0)}}}
     .pack}, g, p, d, mains, i + 1)}
   }
