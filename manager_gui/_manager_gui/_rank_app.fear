@@ -294,7 +294,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{NoSections#(tabs!)}
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
-        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 980 .height 560}.pack, Void)}
+        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
       .if{asked.get.isSome} .return{Block#(t
         .label{:: .text(asked.get!.caption)}
         .button{:: .text "Yes" .action{self.send(asked.get!.cmd)}}
