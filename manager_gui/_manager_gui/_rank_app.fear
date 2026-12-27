@@ -94,7 +94,7 @@ ErrText:{ #(i: Info): Str -> (i.getMap.get "info").getMsg }
 Line:{ #(e: FollowEvent): Str -> e.match{
   .compile -> "[compile]" | "";
   .run m -> "[run " + m + "]" | "";
-  .output l -> (l.readStr(base.StrCleaners.softText)) | "";
+  .output t -> t.readStr(base.StrCleaners.softText);
   .compileError -> "[compile error]" | "";
   .terminated -> "[ended]" | "";
   }}
@@ -268,24 +268,18 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         }};
     mut .followed(i: Nat): Void -> Block#
       .if{i >= (followers.size)} .return{Void}
-      .do{self.arrived(followers.get i, 50)}
+      .do{self.arrived(followers.get i, 60)}
       .return{self.followed(i + 1)};
-    mut .arrived(f: mut Follower, parts: Nat): Void -> Block#
-      .if{(parts == 0) || {f.live.not} || {self.part(f, 1000, "").not}} .return{Void}
-      .return{self.arrived(f, parts - 1)};
-    mut .part(f: mut Follower, lines: Nat, text: Str): Bool -> Block#[Bool]
-      .if{lines == 0} .return{Block#(self.output(f.path, text), True)}
+    mut .arrived(f: mut Follower, events: Nat): Void -> Block#
+      .if{(events == 0) || {f.live.not}} .return{Void}
       .return{sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
         .ok e -> e.match{
-          .empty -> Block#(self.output(f.path, text), False);
-          .some ev -> IsOutput#ev ? {
-            .then -> self.part(f, lines - 1, text + (Line#ev));
-            .else -> Block#(self.output(f.path, text + (Line#ev)), self.refresh, self.part(f, lines - 1, ""));
-            };
+          .empty -> Void;
+          .some ev -> Block#(self.output(f.path, Line#ev), IsOutput#ev ? { .then -> Void; .else -> self.refresh }, self.arrived(f, events - 1));
           };
-        .info _ -> Block#(self.output(f.path, text), f.end, self.refresh, False);
+        .info _ -> Block#(f.end, self.refresh);
         }};
-    mut .output(path: Str, text: Str): Void -> text == "" ? { .then -> Void; .else -> outs.set(Outs.with(outs.get, path, LastPart#(Outs.of(outs.get, path) + text))) };
+    mut .output(path: Str, text: Str): Void -> outs.set(Outs.with(outs.get, path, LastPart#(Outs.of(outs.get, path) + text)));
     mut .show: Void -> Block#
       .let out= {Outs.of(outs.get, selected.get)}
       .if{area.get.isFull.not || {refused.get.isEmpty.not} || {asked.get.isSome} || {out == (shown.get)}} .return{Void}
