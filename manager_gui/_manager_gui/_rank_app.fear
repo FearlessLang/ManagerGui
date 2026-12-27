@@ -77,6 +77,7 @@ StateText:{ #(state: Str): Str -> Block#[Str]
   }
 
 Out:{ .path: Str; .text: Str; }
+LastPart:{ #(s: Str): Str -> s.size <= 100000 ? { .then -> s; .else -> s.sub(s.size - 100000, s.size) } }
 Outs:{
   #(path: Str, text: Str): Out -> { .path -> path; .text -> text; };
   .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.join("");
@@ -279,8 +280,10 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         }};
     mut .output(path: Str, text: Str): Void -> Block#
       .if{text == ""} .return{Void}
-      .do{outs.set(Outs.with(outs.get, path, Outs.of(outs.get, path) + text))}
-      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(area.get!.append text, Void)}
+      .let all= {Outs.of(outs.get, path) + text}
+      .let out= {LastPart#all}
+      .do{outs.set(Outs.with(outs.get, path, out))}
+      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(out == all ? { .then -> area.get!.append text; .else -> area.get!.text out }, Void)}
       .return{Void};
     mut .render: Void -> Block#
       .let t= {top!.clear}
