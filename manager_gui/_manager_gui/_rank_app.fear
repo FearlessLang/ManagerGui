@@ -77,6 +77,7 @@ StateText:{ #(state: Str): Str -> Block#[Str]
   }
 
 Out:{ .path: Str; .text: Str; }
+LastPart:{ #(s: Str): Str -> s.size <= 100000 ? { .then -> s; .else -> s.sub(s.size - 100000, s.size) } }
 Outs:{
   #(path: Str, text: Str): Out -> { .path -> path; .text -> text; };
   .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.join("");
@@ -165,6 +166,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[Opt[Info]] baseManifest= {{}}
   .let followers= {base.ELists#[mut Follower]}
   .var[mut Slot[mut TextArea]] area= {Slots#[mut TextArea]}
+  .var[Str] shown= {""}
   .return{mut GuiState: Gui{'self
     .started -> Block#(self.listen, self.refresh);
     .closed -> Block#
@@ -256,32 +258,39 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{res};
     .tick -> Block#
       .do{self.changed}
-      .return{self.followed(0, 1000, "")};
+      .do{self.followed 0}
+      .return{self.show};
     mut .changed: Void -> Block#
       .if{changes.get.isFull.not} .return{Void}
       .return{sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
         .ok b -> b ? { .then -> self.refresh; .else -> Void };
         .info _ -> Block#(self.listen, self.refresh);
         }};
-    mut .followed(i: Nat, budget: Nat, text: Str): Void -> Block#
+    mut .followed(i: Nat): Void -> Block#
       .if{i >= (followers.size)} .return{Void}
-      .let f= {followers.get i}
-      .if{f.live.not || {budget == 0}} .return{Block#(self.output(f.path, text), self.followed(i + 1, 1000, ""))}
+      .do{self.arrived(followers.get i, 50)}
+      .return{self.followed(i + 1)};
+    mut .arrived(f: mut Follower, parts: Nat): Void -> Block#
+      .if{(parts == 0) || {f.live.not} || {self.part(f, 1000, "").not}} .return{Void}
+      .return{self.arrived(f, parts - 1)};
+    mut .part(f: mut Follower, lines: Nat, text: Str): Bool -> Block#[Bool]
+      .if{lines == 0} .return{Block#(self.output(f.path, text), True)}
       .return{sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
         .ok e -> e.match{
-          .empty -> self.followed(i, 0, text);
+          .empty -> Block#(self.output(f.path, text), False);
           .some ev -> IsOutput#ev ? {
-            .then -> self.followed(i, budget - 1, text + (Line#ev));
-            .else -> Block#(self.output(f.path, text + (Line#ev)), self.refresh, self.followed(i, budget - 1, ""));
+            .then -> self.part(f, lines - 1, text + (Line#ev));
+            .else -> Block#(self.output(f.path, text + (Line#ev)), self.refresh, self.part(f, lines - 1, ""));
             };
           };
-        .info _ -> Block#(self.output(f.path, text), f.end, self.refresh);
+        .info _ -> Block#(self.output(f.path, text), f.end, self.refresh, False);
         }};
-    mut .output(path: Str, text: Str): Void -> Block#
-      .if{text == ""} .return{Void}
-      .do{outs.set(Outs.with(outs.get, path, Outs.of(outs.get, path) + text))}
-      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(area.get!.append text, Void)}
-      .return{Void};
+    mut .output(path: Str, text: Str): Void -> text == "" ? { .then -> Void; .else -> outs.set(Outs.with(outs.get, path, LastPart#(Outs.of(outs.get, path) + text))) };
+    mut .show: Void -> Block#
+      .let out= {Outs.of(outs.get, selected.get)}
+      .if{area.get.isFull.not || {refused.get.isEmpty.not} || {asked.get.isSome} || {out == (shown.get)}} .return{Void}
+      .do{Block#(out.startsWith(shown.get) ? { .then -> area.get!.append(out.sub(shown.get.size, out.size)); .else -> area.get!.text out }, Void)}
+      .return{shown.set out};
     mut .render: Void -> Block#
       .let t= {top!.clear}
       .let w= {tiles!.clear}
@@ -300,7 +309,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{sel.isEmpty} .return{Void}
       .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
       .do{area.set(Slots#[mut TextArea])}
-      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.of(outs.get, selected.get), area.get).expand(openTab.get), Void)};
+      .do{shown.set(Outs.of(outs.get, selected.get))}
+      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, shown.get, area.get).expand(openTab.get), Void)};
     }}
   }
 
