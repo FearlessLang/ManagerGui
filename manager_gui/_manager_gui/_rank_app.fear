@@ -49,14 +49,11 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
   .return{g.closed}
   }
 
-/// A Message of a click: what the window sends when the person asks for it.
 Cmd:{ .run(m: mut CapManager): Void; }
-/// A Message whose answer is an Info.
 Query:{ .run(m: mut CapManager): Info; }
 Ask:{ .caption: Str; .cmd: Cmd; }
 Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
 
-/// A registered fearless project that has a name.
 Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
   read .caption: Str -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" });
   }
@@ -86,7 +83,6 @@ Outs:{
   .with(outs: List[Out], path: Str, text: Str): List[Out] -> outs.flow.filter{o -> o.path != path}.list ++ (Lists#(this#(path, text)));
   }
 
-/// A follower that ended stays in the list, and is no longer live.
 Follower:{ read .path: Str; read .name: Str; read .live: Bool; mut .cursor: mut CapFollowCursor; mut .end: Void; }
 Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> Block#
   .var[Bool] live= {True}
@@ -101,7 +97,7 @@ Line:{ #(e: FollowEvent): Str -> e.match{
   .compileError -> "[compile error]" | "";
   .terminated -> "[ended]" | "";
   }}
-/// The event at the position of the cursor, when one arrived; the cursor moves after that event.
+IsOutput:{ #(e: FollowEvent): Bool -> e.match{ .compile -> False; .run _ -> False; .output _ -> True; .compileError -> False; .terminated -> False; } }
 Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
   .let e= {c#}
   .if{e.isSome} .do{c.next}
@@ -220,16 +216,17 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{projs.set next}
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
-      .do{self.follow(named, 0)}
+      .if{self.follow(named, 0)} .return{self.refresh}
       .return{self.render};
-    mut .follow(named: List[Named], i: Nat): Void -> Block#
-      .if{i >= (named.size)} .return{Void}
+    mut .follow(named: List[Named], i: Nat): Bool -> Block#[Bool]
+      .if{i >= (named.size)} .return{False}
       .let n= {named.get i}
-      .if{self.follows(n, 0).not} .do{sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
-        .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
-        .info e -> self.refuse(ErrText#e);
+      .if{self.follows(n, 0)} .return{self.follow(named, i + 1)}
+      .let[Bool] added= {sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+        .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), True);
+        .info e -> Block#(self.refuse(ErrText#e), False);
         }}
-      .return{self.follow(named, i + 1)};
+      .return{self.follow(named, i + 1) || {added}};
     mut .unfollow(named: List[Named], i: Nat): Void -> Block#
       .if{i >= (followers.size)} .return{Void}
       .let f= {followers.get i}
@@ -259,28 +256,31 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{res};
     .tick -> Block#
       .do{self.changed}
-      .return{self.followed(0, 200)};
+      .return{self.followed(0, 1000, "")};
     mut .changed: Void -> Block#
       .if{changes.get.isFull.not} .return{Void}
       .return{sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
         .ok b -> b ? { .then -> self.refresh; .else -> Void };
-        .info _ -> self.listen;
+        .info _ -> Block#(self.listen, self.refresh);
         }};
-    mut .followed(i: Nat, budget: Nat): Void -> Block#
-      .if{(i >= (followers.size)) || {budget == 0}} .return{Void}
+    mut .followed(i: Nat, budget: Nat, text: Str): Void -> Block#
+      .if{i >= (followers.size)} .return{Void}
       .let f= {followers.get i}
-      .if{f.live.not} .return{self.followed(i + 1, budget)}
+      .if{f.live.not || {budget == 0}} .return{Block#(self.output(f.path, text), self.followed(i + 1, 1000, ""))}
       .return{sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
         .ok e -> e.match{
-          .empty -> self.followed(i + 1, budget);
-          .some ev -> Block#(self.event(f.path, ev), self.followed(i, budget - 1));
+          .empty -> self.followed(i, 0, text);
+          .some ev -> IsOutput#ev ? {
+            .then -> self.followed(i, budget - 1, text + (Line#ev));
+            .else -> Block#(self.output(f.path, text + (Line#ev)), self.refresh, self.followed(i, budget - 1, ""));
+            };
           };
-        .info _ -> Block#(f.end, self.refresh);
+        .info _ -> Block#(self.output(f.path, text), f.end, self.refresh);
         }};
-    mut .event(path: Str, e: FollowEvent): Void -> Block#
-      .do{outs.set(Outs.with(outs.get, path, Outs.of(outs.get, path) + (Line#e)))}
-      .if{e.match{ .compile -> True; .run _ -> True; .output _ -> False; .compileError -> True; .terminated -> True; }} .return{self.refresh}
-      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(area.get!.append(Line#e), Void)}
+    mut .output(path: Str, text: Str): Void -> Block#
+      .if{text == ""} .return{Void}
+      .do{outs.set(Outs.with(outs.get, path, Outs.of(outs.get, path) + text))}
+      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(area.get!.append text, Void)}
       .return{Void};
     mut .render: Void -> Block#
       .let t= {top!.clear}
