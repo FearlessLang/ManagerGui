@@ -49,14 +49,11 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
   .return{g.closed}
   }
 
-/// A Message of a click: what the window sends when the person asks for it.
 Cmd:{ .run(m: mut CapManager): Void; }
-/// A Message whose answer is an Info.
 Query:{ .run(m: mut CapManager): Info; }
 Ask:{ .caption: Str; .cmd: Cmd; }
 Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
 
-/// A registered fearless project that has a name.
 Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
   read .caption: Str -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" });
   }
@@ -86,7 +83,6 @@ Outs:{
   .with(outs: List[Out], path: Str, text: Str): List[Out] -> outs.flow.filter{o -> o.path != path}.list ++ (Lists#(this#(path, text)));
   }
 
-/// A follower that ended stays in the list, and is no longer live.
 Follower:{ read .path: Str; read .name: Str; read .live: Bool; mut .cursor: mut CapFollowCursor; mut .end: Void; }
 Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> Block#
   .var[Bool] live= {True}
@@ -101,7 +97,6 @@ Line:{ #(e: FollowEvent): Str -> e.match{
   .compileError -> "[compile error]" | "";
   .terminated -> "[ended]" | "";
   }}
-/// The event at the position of the cursor, when one arrived; the cursor moves after that event.
 Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
   .let e= {c#}
   .if{e.isSome} .do{c.next}
@@ -220,16 +215,17 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{projs.set next}
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
-      .do{self.follow(named, 0)}
+      .if{self.follow(named, 0)} .return{self.refresh}
       .return{self.render};
-    mut .follow(named: List[Named], i: Nat): Void -> Block#
-      .if{i >= (named.size)} .return{Void}
+    mut .follow(named: List[Named], i: Nat): Bool -> Block#[Bool]
+      .if{i >= (named.size)} .return{False}
       .let n= {named.get i}
-      .if{self.follows(n, 0).not} .do{sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
-        .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
-        .info e -> self.refuse(ErrText#e);
+      .if{self.follows(n, 0)} .return{self.follow(named, i + 1)}
+      .let[Bool] added= {sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+        .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), True);
+        .info e -> Block#(self.refuse(ErrText#e), False);
         }}
-      .return{self.follow(named, i + 1)};
+      .return{self.follow(named, i + 1) || {added}};
     mut .unfollow(named: List[Named], i: Nat): Void -> Block#
       .if{i >= (followers.size)} .return{Void}
       .let f= {followers.get i}
