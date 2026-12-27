@@ -1,0 +1,374 @@
+use base.Main as Main;
+use base.Void as Void;
+use base.Str as Str;
+use base.Nat as Nat;
+use base.Bool as Bool;
+use base.True as True;
+use base.False as False;
+use base.Block as Block;
+use base.Color as Color;
+use base.WidthNat as Width;
+use base.HeightNat as Height;
+use base.Info as Info;
+use base.Infos as Infos;
+use base.List as List;
+use base.Lists as Lists;
+use base.Opt as Opt;
+use base.Opts as Opts;
+use base.System as System;
+use base.CapManager as CapManager;
+use base.CapFollowCursor as CapFollowCursor;
+use base.CapChangesCursor as CapChangesCursor;
+use base.FollowEvent as FollowEvent;
+use base.Pane as Pane;
+use base.Menu as Menu;
+use base.Sections as Sections;
+use base.TextArea as TextArea;
+use base.Slot as Slot;
+use base.Slots as Slots;
+
+ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
+  .let top= {Slots#[mut Pane]}
+  .let tiles= {Slots#[mut Pane]}
+  .let header= {Slots#[mut Pane]}
+  .let tabs= {Slots#[mut Sections]}
+  .let g= {Guis#(sys, top, tiles, header, tabs)}
+  .do{sys.gui.name "Fearless" .run{f -> Block#(f
+    .title "Fearless"
+    .virtualPixelSpace(Width#1000, Height#640)
+    .modelFps(5, {:: .action{g.tick}})
+    .content.border{::
+      .background(Color.ghostWhite)
+      .north.pane{:: .fill .centered(False) .save top}
+      .west.pane{:: .fill .maxPerLine 1 .centered(False) .width 300 .stackScroll(True) .save tiles}
+      .center.border{:: .fill
+        .north.pane{:: .fill .centered(False) .save header}
+        .center.sections{:: .fill .tabs(True) .onTitleClick{ss, i -> Block#(g.tab i, ss.expand i, Void)} .save tabs}
+        }
+      }, g.started)}}
+  .return{g.closed}
+  }
+
+/// A Message of a click: what the window sends when the person asks for it.
+Cmd:{ .run(m: mut CapManager): Void; }
+/// A Message whose answer is an Info.
+Query:{ .run(m: mut CapManager): Info; }
+Ask:{ .caption: Str; .cmd: Cmd; }
+Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
+
+/// A registered fearless project that has a name.
+Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
+  read .caption: Str -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" });
+  }
+Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .path -> path; .name -> name; .kind -> kind; .busy -> busy; .info -> info; } }
+Named:{ .name: Str; .path: Str; .busy: Bool; }
+Nameds:{ #(name: Str, path: Str, busy: Bool): Named -> { .name -> name; .path -> path; .busy -> busy; } }
+
+Desc:{ .state: Str; .mains: List[Str]; .attenuators: List[Str]; .dataTypes: List[Str]; }
+Descs:{
+  #(state: Str, mains: List[Str], attenuators: List[Str], dataTypes: List[Str]): Desc -> { .state -> state; .mains -> mains; .attenuators -> attenuators; .dataTypes -> dataTypes; };
+  .none: Desc -> this#("unknown", {}, {}, {});
+  }
+StateText:{ #(state: Str): Str -> Block#[Str]
+  .if{state == "upToDate"} .return{"up to date"}
+  .if{state == "notCompiled"} .return{"not compiled"}
+  .if{state == "changed"} .return{"changed since the last compile"}
+  .if{state == "compileNotEnded"} .return{"last compile not ended"}
+  .if{state == "notAccepted"} .return{"last compile refused"}
+  .if{state == "kindChanged"} .return{"kind changed since the last compile"}
+  .return{"unknown"}
+  }
+
+Out:{ .path: Str; .text: Str; }
+Outs:{
+  #(path: Str, text: Str): Out -> { .path -> path; .text -> text; };
+  .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.join("");
+  .with(outs: List[Out], path: Str, text: Str): List[Out] -> outs.flow.filter{o -> o.path != path}.list ++ (Lists#(this#(path, text)));
+  }
+
+/// A follower that ended stays in the list, and is no longer live.
+Follower:{ read .path: Str; read .name: Str; read .live: Bool; mut .cursor: mut CapFollowCursor; mut .end: Void; }
+Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> Block#
+  .var[Bool] live= {True}
+  .return{mut LiveFollower: Follower{ .path -> path; .name -> name; .live -> live.get; .cursor -> c; .end -> Block#(c.stop, live.set False); }}
+  }
+
+ErrText:{ #(i: Info): Str -> (i.getMap.get "info").getMsg }
+Line:{ #(e: FollowEvent): Str -> e.match{
+  .compile -> "[compile]" | "";
+  .run m -> "[run " + m + "]" | "";
+  .output l -> (l.readStr(base.StrCleaners.softText)) | "";
+  .compileError -> "[compile error]" | "";
+  .terminated -> "[ended]" | "";
+  }}
+/// The event at the position of the cursor, when one arrived; the cursor moves after that event.
+Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
+  .let e= {c#}
+  .if{e.isSome} .do{c.next}
+  .return{e}
+  }
+Changed:{ #(c: mut CapChangesCursor): Bool -> Block#
+  .let e= {c#}
+  .if{e.isSome} .do{c.next}
+  .return{e.isSome}
+  }
+Strs:{
+  .of(i: Info): List[Str] -> i.softList.flow.map{e -> e.softMsg}.list;
+  .sorted(l: List[Str]): List[Str] -> l.flow.sort{s -> s}.list;
+  .has(l: List[Str], s: Str): Bool -> l.flow.any{e -> e == s};
+  .union(a: List[Str], b: List[Str]): List[Str] -> this.sorted(a ++ (b.flow.filter{e -> this.has(a, e).not}.list));
+  .add(l: List[Str], s: Str): List[Str] -> l ++ (Lists#s);
+  .tail(l: List[Str]): List[Str] -> l.without 0;
+  .keys(i: Info): List[Str] -> i.softMap.keys.list;
+  .one(s: Str): List[Str] -> Lists#s;
+  .oneInfo(i: Info): List[Info] -> Lists#i;
+  .pkgs(pk: Info): List[Str] -> this.one "base" ++ (this.of(pk.softMap.get "upToDate"));
+  .cons(i: Info, l: List[Info]): List[Info] -> this.oneInfo i ++ l;
+  .noInfos: List[Info] -> {};
+  }
+Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> projs.flow.filter{p -> p.path == path}.getOpt }
+NamedOf:{
+  #(names: Info): List[Named] -> this.of(names.softMap.get "busy", True) ++ (this.of(names.softMap.get "available", False));
+  .of(names: Info, busy: Bool): List[Named] -> names.softMap.flow{k, e -> Nameds#(k, e.softMsg, busy)}.list;
+  }
+ProjsOf:{
+  #(meta: Info, named: List[Named]): List[Proj] -> meta.softList.flow.flatMap{p -> this.named(p, named)}.sort{p -> p.caption}.list;
+  .named(p: Info, named: List[Named]): List[Proj] -> named.flow.filter{n -> n.path == ((p.getMap.get "path").getMsg)}.map{n -> Projs#(n.path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.list;
+  }
+DescOf:{
+  #(state: Str, ms: List[Info]): Desc -> Descs#(state,
+    Strs.sorted(ms.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list),
+    Strs.sorted(ms.flow.flatMap{m -> Strs.of(m.softMap.get "attenuators")}.list),
+    Strs.sorted(ms.flow.flatMap{m -> this.data m}.list));
+  .data(m: Info): List[Str] -> Strs.of(m.softMap.get "dataRead") ++ (Strs.of(m.softMap.get "dataEdit"));
+  }
+Manifest:{ #(pkg: Info): Info -> Infos.fromStr((pkg.getMap.get "manifest").getMsg) }
+
+Gui:{
+  mut .started: Void;
+  mut .closed: Void;
+  mut .tick: Void;
+  mut .send(c: Cmd): Void;
+  mut .ask(a: Ask): Void;
+  mut .back: Void;
+  mut .select(path: Str): Void;
+  mut .clear(path: Str): Void;
+  mut .closeError: Void;
+  mut .tab(i: Nat): Void;
+  }
+
+Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], header: mut Slot[mut Pane], tabs: mut Slot[mut Sections]): mut Gui -> Block#
+  .var[List[Proj]] projs= {{}}
+  .var[Str] selected= {""}
+  .var[Desc] desc= {Descs.none}
+  .var[List[Out]] outs= {{}}
+  .var[List[Str]] refused= {{}}
+  .var[Opt[Ask]] asked= {{}}
+  .var[Nat] openTab= {0}
+  .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
+  .var[Opt[Info]] baseManifest= {{}}
+  .let followers= {base.ELists#[mut Follower]}
+  .var[mut Slot[mut TextArea]] area= {Slots#[mut TextArea]}
+  .return{mut GuiState: Gui{'self
+    .started -> Block#(self.listen, self.refresh);
+    .closed -> Block#
+      .if{changes.get.isFull} .do{changes.get!.stop}
+      .return{self.endAll(0)};
+    mut .endAll(i: Nat): Void -> Block#
+      .if{i >= (followers.size)} .return{Void}
+      .do{followers.get(i).end}
+      .return{self.endAll(i + 1)};
+    mut .follows(n: Named, i: Nat): Bool -> Block#[Bool]
+      .if{i >= (followers.size)} .return{False}
+      .let f= {followers.get i}
+      .if{f.live && {(f.path == (n.path)) || {f.name == (n.name)}}} .return{True}
+      .return{self.follows(n, i + 1)};
+    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes.iso.close}).run{
+      .ok c -> Block#(changes.set(Slots#[mut CapChangesCursor]), changes.get.accept c);
+      .info e -> self.refuse(ErrText#e);
+      };
+    mut .refuse(text: Str): Void -> Block#(refused.set(Strs.add(refused.get, text)), self.render);
+    mut .query(q: Query): Opt[Info] -> sys.try#(sys.manager.iso.close, {m -> q.run m}).run{
+      .ok i -> Opts#i;
+      .info e -> Block#[Opt[Info]].do{self.refuse(ErrText#e)}.return{{}};
+      };
+    .send c -> Block#
+      .do{asked.set{}}
+      .do{sys.try#(sys.manager.iso.close, {m -> c.run m}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
+      .return{self.refresh};
+    .ask a -> Block#(asked.set(Opts#a), self.render);
+    .back -> Block#(asked.set{}, self.render);
+    .select path -> Block#
+      .do{selected.set path}
+      .do{desc.set(Descs.none)}
+      .let d= {self.describe(self.selectedProj)}
+      .if{d.isSome} .do{desc.set(d!)}
+      .return{self.render};
+    .clear path -> Block#(outs.set(Outs.with(outs.get, path, "")), self.render);
+    .closeError -> Block#(refused.set(Strs.tail(refused.get)), self.render);
+    .tab i -> openTab.set i;
+    mut .selectedProj: Opt[Proj] -> Find#(projs.get, selected.get);
+    mut .refresh: Void -> Block#
+      .let meta= {self.query{m -> m.metadata}}
+      .if{meta.isEmpty} .return{Void}
+      .let names= {self.query{m -> m.names}}
+      .if{names.isEmpty} .return{Void}
+      .let[List[Named]] named= {NamedOf#(names!)}
+      .let[List[Proj]] next= {ProjsOf#(meta!, named)}
+      .let d= {self.describe(Find#(next, selected.get))}
+      .if{d.isEmpty} .return{Void}
+      .do{projs.set next}
+      .do{desc.set(d!)}
+      .do{self.unfollow(named, 0)}
+      .do{self.follow(named, 0)}
+      .return{self.render};
+    mut .follow(named: List[Named], i: Nat): Void -> Block#
+      .if{i >= (named.size)} .return{Void}
+      .let n= {named.get i}
+      .if{self.follows(n, 0).not} .do{sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+        .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
+        .info e -> self.refuse(ErrText#e);
+        }}
+      .return{self.follow(named, i + 1)};
+    mut .unfollow(named: List[Named], i: Nat): Void -> Block#
+      .if{i >= (followers.size)} .return{Void}
+      .let f= {followers.get i}
+      .if{f.live && {named.flow.any{n -> (n.path == (f.path)) && {n.name == (f.name)}}.not}} .do{f.end}
+      .return{self.unfollow(named, i + 1)};
+    mut .describe(sel: Opt[Proj]): Opt[Desc] -> Block#[Opt[Desc]]
+      .if{sel.isEmpty} .return{Opts#(Descs.none)}
+      .let name= {sel!.name}
+      .let pk= {self.query{m -> m.packages name}}
+      .if{pk.isEmpty} .return{{}}
+      .let ms= {self.manifests(name, Strs.pkgs(pk!), 0)}
+      .if{ms.isEmpty} .return{{}}
+      .return{Opts#(DescOf#((pk!.getMap.get "state").getMsg, ms!))};
+    mut .manifests(name: Str, pkgs: List[Str], i: Nat): Opt[List[Info]] -> Block#[Opt[List[Info]]]
+      .if{i >= (pkgs.size)} .return{Opts#(Strs.noInfos)}
+      .let m= {self.manifest(name, pkgs.get i)}
+      .if{m.isEmpty} .return{{}}
+      .let rest= {self.manifests(name, pkgs, i + 1)}
+      .if{rest.isEmpty} .return{{}}
+      .return{Opts#(Strs.cons(m!, rest!))};
+    mut .manifest(name: Str, pkg: Str): Opt[Info] -> Block#[Opt[Info]]
+      .if{(pkg == "base") && {baseManifest.get.isSome}} .return{baseManifest.get}
+      .let info= {self.query{m -> m.packageInfo(name, pkg)}}
+      .if{info.isEmpty} .return{{}}
+      .let[Opt[Info]] res= {Opts#(Manifest#(info!))}
+      .if{pkg == "base"} .do{baseManifest.set res}
+      .return{res};
+    .tick -> Block#
+      .do{self.changed}
+      .return{self.followed(0, 200)};
+    mut .changed: Void -> Block#
+      .if{changes.get.isFull.not} .return{Void}
+      .return{sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
+        .ok b -> b ? { .then -> self.refresh; .else -> Void };
+        .info _ -> self.listen;
+        }};
+    mut .followed(i: Nat, budget: Nat): Void -> Block#
+      .if{(i >= (followers.size)) || {budget == 0}} .return{Void}
+      .let f= {followers.get i}
+      .if{f.live.not} .return{self.followed(i + 1, budget)}
+      .return{sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
+        .ok e -> e.match{
+          .empty -> self.followed(i + 1, budget);
+          .some ev -> Block#(self.event(f.path, ev), self.followed(i, budget - 1));
+          };
+        .info _ -> Block#(f.end, self.refresh);
+        }};
+    mut .event(path: Str, e: FollowEvent): Void -> Block#
+      .do{outs.set(Outs.with(outs.get, path, Outs.of(outs.get, path) + (Line#e)))}
+      .if{e.match{ .compile -> True; .run _ -> True; .output _ -> False; .compileError -> True; .terminated -> True; }} .return{self.refresh}
+      .if{(path == (selected.get)) && {area.get.isFull} && {refused.get.isEmpty} && {asked.get.isEmpty}} .do{Block#(area.get!.append(Line#e), Void)}
+      .return{Void};
+    mut .render: Void -> Block#
+      .let t= {top!.clear}
+      .let w= {tiles!.clear}
+      .let h= {header!.clear}
+      .do{NoSections#(tabs!)}
+      .if{refused.get.isEmpty.not} .return{Block#(t
+        .button{:: .text "Close" .action{self.closeError}}
+        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
+      .if{asked.get.isSome} .return{Block#(t
+        .label{:: .text(asked.get!.caption)}
+        .button{:: .text "Yes" .action{self.send(asked.get!.cmd)}}
+        .button{:: .text "No" .action{self.back}}.pack, Void)}
+      .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
+      .let sel= {self.selectedProj}
+      .do{Block#(Tiles#(w, self, projs.get, sel, 0), Void)}
+      .if{sel.isEmpty} .return{Void}
+      .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
+      .do{area.set(Slots#[mut TextArea])}
+      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.of(outs.get, selected.get), area.get).expand(openTab.get), Void)};
+    }}
+  }
+
+NoSections:{ #(s: mut Sections): Void -> Block#
+  .if{s.size == 0} .return{Void}
+  .do{Block#(s.remove 0, Void)}
+  .return{this#s}
+  }
+Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: Str, area: mut Slot[mut TextArea]): mut Sections -> s
+  .section.label{:: .text "Output"}.and.border{:: .fill
+    .center.textArea{:: .fill .text out .editable(False) .save area}
+    .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
+    }
+  .section.label{:: .text "Attenuators"}.and.pane{a -> AttenuatorRows#(a .fill .maxPerLine 1 .centered(False), g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")), 0)}
+  .section.label{:: .text "Data"}.and.pane{a -> DataRows#(a .fill .maxPerLine 1 .centered(False), g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts")), 0)}
+  .section.label{:: .text "Project"}.and.pane{:: .fill .maxPerLine 1 .centered(False)
+    .pane{:: .centered(False) .label{:: .text(p.path)}
+      .button{:: .text "Forget" .action{g.ask(Asks#("Forget this fearless project? This window has no way to register a fearless project.", {m -> m.forget(p.name)}))}}
+      .button{:: .text "Delete cache" .action{g.send{m -> m.deleteCache(p.name)}}}
+      .pack}
+    .pane{:: .centered(False) .label{:: .text("Kind: " + (p.kind))}
+      .button{:: .text "idle" .action{g.send{m -> m.kindIdle(p.name)}}}
+      .button{:: .text "code" .action{g.send{m -> m.kindCode(p.name)}}}
+      .button{:: .text "data" .action{g.send{m -> m.kindData(p.name)}}}
+      .pack}
+    }
+  }
+
+Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], sel: Opt[Proj], i: Nat): mut Pane -> Block#[mut Pane]
+  .if{i >= (projs.size)} .return{w}
+  .let p= {projs.get i}
+  .let selected= {sel.isSome && {sel!.path == (p.path)}}
+  .return{Tiles#(w.button{:: .text(p.caption) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}, g, projs, sel, i + 1)}
+  }
+
+MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
+  .if{p.busy} .return{h.button{:: .text "Terminate" .action{g.send{m -> m.terminate(p.name)}}}}
+  .if{(d.state != "upToDate") || {d.mains.isEmpty} || {p.kind != "code"}} .return{h.button{:: .text "Compile" .action{g.send{m -> m.compile(p.name)}}}}
+  .return{h.button{b -> b .text "Run" .action{b.openMenu{mm -> MenuItems#(mm, g, d.mains.flow.map{main -> Asks#(main, {m -> m.run(p.name, main)})}.list, 0)}}}}
+  }
+MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask], i: Nat): mut Menu -> Block#[mut Menu]
+  .if{i >= (items.size)} .return{mm}
+  .return{MenuItems#(mm.item{:: .text(items.get(i).caption) .action{g.send(items.get(i).cmd)}}, g, items, i + 1)}
+  }
+
+AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
+  .if{i >= (mains.size)} .return{a}
+  .let main= {mains.get i}
+  .let[List[Str]] listed= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
+  .let[List[Str]] shown= {listed.isEmpty ? { .then -> Lists#("base.NoManager"); .else -> listed }}
+  .return{AttenuatorRows#(a.pane{:: .centered(False)
+    .label{:: .text(main + ": " + (shown.flow.join(" ")))}
+    .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(RemoveItems#(mm, g, p, main, listed, 0), g, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list, 0)}}}
+    .pack}, g, p, d, mains, i + 1)}
+  }
+RemoveItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
+  .if{i >= (listed.size)} .return{mm}
+  .return{RemoveItems#(mm.item{:: .text("Remove " + (listed.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed.flow.filter{t -> t != (listed.get i)}.list)}}}, g, p, main, listed, i + 1)}
+  }
+
+DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
+  .if{i >= (types.size)} .return{a}
+  .let type= {types.get i}
+  .let mounted= {(p.info.softMap.get "mounts").softMap.opt type}
+  .let[List[Str]] data= {projs.flow.filter{d -> d.kind == "data"}.map{d -> d.name}.sort{n -> n}.list}
+  .return{DataRows#(a.pane{r -> Block#[mut Pane]
+    .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
+    .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
+    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list, 0)}}}.pack}
+    }, g, p, projs, types, i + 1)}
+  }
