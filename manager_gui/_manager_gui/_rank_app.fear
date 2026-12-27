@@ -260,7 +260,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{changes.get.isFull.not} .return{Void}
       .return{sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
         .ok b -> b ? { .then -> self.refresh; .else -> Void };
-        .info _ -> self.listen;
+        .info _ -> Block#(self.listen, self.refresh);
         }};
     mut .followed(i: Nat, budget: Nat): Void -> Block#
       .if{(i >= (followers.size)) || {budget == 0}} .return{Void}
