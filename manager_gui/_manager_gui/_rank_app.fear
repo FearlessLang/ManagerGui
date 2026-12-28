@@ -60,7 +60,7 @@ Ask:{ .caption: Str; .cmd: Cmd; }
 Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
 
 Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
-  read .caption: Str -> this.name.isEmpty ? { .then -> "no name: " + (LogText.fileName(FsPaths.fromStr(this.path))); .else -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" }) };
+  read .caption: Str -> this.name.isEmpty ? { .then -> "no name"; .else -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" }) };
   }
 Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .path -> path; .name -> name; .kind -> kind; .busy -> busy; .info -> info; } }
 Named:{ .name: Str; .path: Str; .busy: Bool; }
@@ -493,11 +493,11 @@ Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]]
   .let selected= {sel.isSome && {sel!.path == (p.path)}}
   .return{Tiles#(picture.isEmpty ? {
     .then -> TileButton#(w, g, p, selected);
-    .else -> w.pane{t -> TileButton#(t.centered(False).mouse{:: .clicked{_, _, _, _, _ -> g.select(p.path)}}.picture{:: .image(picture!) .width 48 .height 48}, g, p, selected).pack};
+    .else -> w.pane{t -> TileButton#(t.centered(False).mouse{:: .clicked{_, _, _, _, _ -> g.select(p.path)}}.picture{:: .image(picture!) .width 48 .height 48 .tooltip(p.path)}, g, p, selected).pack};
     }, g, projs, pictures, sel, i + 1)}
   }
 TileButton:{ #(w: mut Pane, g: mut Gui, p: Proj, selected: Bool): mut Pane ->
-  w.button{:: .text(p.caption) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}
+  w.button{:: .text(p.caption) .tooltip(p.path) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}
   }
 
 MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
