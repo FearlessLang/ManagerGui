@@ -28,7 +28,6 @@ use base.Slot as Slot;
 use base.Slots as Slots;
 use base.Image as Image;
 use base.UStr as UStr;
-use base.SvgFile as SvgFile;
 use base.Byte as Byte;
 use base.FsPath as FsPath;
 use base.FsPaths as FsPaths;
@@ -348,22 +347,33 @@ Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortabl
     .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
     };
   }}
+IconsOf:{ #(s: mut System): Str -> s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+  .ok _ -> "programs/app";
+  .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
+  } + "/stdLib/base/icons"}
 PicturesOf:{
-  #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p)}).list;
-  .of(s: mut System, p: Proj): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
+  #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> this.all(s, ps, ps.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.list);
+  .all(s: iso base.ToIso[System], ps: List[Proj], gui: List[Str]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p, gui)}).list;
+  .of(s: mut System, p: Proj, gui: List[Str]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t
-    .let path= {this.marker(FsPaths.fromStr(p.path).bytes, p.name + ".fearless")}
+    .let path= {this.inside(p.path, p.name + ".fearless")}
     .let bytes= {Files#u.dataRead.readBytes path}
-    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path); }}
+    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, this.inside(gui.get 0, "../../" + (IconsOf#u))); }}
     }).run{ .ok i -> Opts#i; .info _ -> {}; };
-  .random(s: mut System, path: FsPath): Image -> Block#[Image]
-    .let all= {IconFiles.all}
-    .let f= {all.get(s.randomSeed.getRem(all.size))}
-    .let text= {s.assetRead.readUStr(f.path, f.diskPath, f.zipSteps, f.zipEntry, base.UStrCleaners.utf8)}
-    .do{Files#s.dataEdit.writeBytes(path, text.utf8)}
-    .return{this.image text};
+  .random(s: mut System, path: FsPath, icons: FsPath): Image -> Block#[Image]
+    .let all= {Files#s.dataRead.list(icons).flow.map(s.iso, {t, f -> this.icons(t, f)}).list.flow.flatMap{l -> l}.list}
+    .let bytes= {Files#s.dataRead.readBytes(all.get(s.randomSeed.getRem(all.size)))}
+    .do{Files#s.dataEdit.writeBytes(path, bytes)}
+    .return{this.image(this.text bytes)};
+  .icons(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.close, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.list folder}
+    }).run{ .ok l -> l; .info _ -> {}; };
   .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
-  .marker(folder: List[Byte], file: Str): FsPath -> FsPaths.fromBytes(folder ++ (folder.get 0 == (47.getByte) ? { .then -> ("/" + file).u.utf8; .else -> ("\" + file).u.utf16Le }));
+  .inside(folder: Str, path: Str): FsPath -> Block#[FsPath]
+    .let bytes= {FsPaths.fromStr(folder).bytes}
+    .let text= {("/" + path).u}
+    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> text.utf8; .else -> text.utf16Le }))};
   .text(bytes: List[Byte]): UStr -> Block#[UStr]
     .let c= {base.UStrCleaners.utf8#("".u)}
     .let parts= {base.ELists#[UStr]}
