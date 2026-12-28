@@ -120,7 +120,7 @@ Strs:{
   .has(l: List[Str], s: Str): Bool -> l.flow.any{e -> e == s};
   .union(a: List[Str], b: List[Str]): List[Str] -> this.sorted(a ++ (b.flow.filter{e -> this.has(a, e).not}.list));
   .add(l: List[Str], s: Str): List[Str] -> l ++ (Lists#s);
-  .tail(l: List[Str]): List[Str] -> l.without 0;
+  .tail(l: List[Str]): List[Str] -> l.isEmpty ? { .then -> l; .else -> l.without 0 };
   .keys(i: Info): List[Str] -> i.softMap.keys.list;
   .one(s: Str): List[Str] -> Lists#s;
   .oneInfo(i: Info): List[Info] -> Lists#i;
@@ -219,11 +219,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       }).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
     .ask a -> Block#(asked.set(Opts#a), self.render);
     .fill f -> Block#(typed.set "", filling.set(Opts#f), self.render);
-    .ok -> Block#(top!.clear.label{:: .text(filling.get!.doing + (typed.get))}.pack, ticksToWork.set 2);
+    .ok -> filling.get.isEmpty ? { .then -> Void; .else -> Block#(top!.clear.label{:: .text(filling.get!.doing + (typed.get))}.pack, ticksToWork.set 2) };
     mut .work: Void -> Block#
       .if{ticksToWork.get == 0} .return{Void}
       .do{ticksToWork.set(ticksToWork.get - 1)}
-      .if{ticksToWork.get == 1} .return{Void}
+      .if{ticksToWork.get == 1 || {filling.get.isEmpty}} .return{Void}
       .let[Fill] f= {filling.get!}
       .let[Str] text= {typed.get}
       .return{sys.try#(sys.iso.close, {t -> Block#
@@ -363,16 +363,17 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
         .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
-      .if{asked.get.isSome} .return{Block#(t
-        .label{:: .text(asked.get!.caption)}
-        .button{:: .text "Yes" .action{self.send(asked.get!.cmd)}}
+      .let[Opt[Ask]] a= {asked.get}
+      .if{a.isSome} .return{Block#(t
+        .label{:: .text(a!.caption)}
+        .button{:: .text "Yes" .action{self.send(a!.cmd)}}
         .button{:: .text "No" .action{self.back}}.pack, Void)}
       .if{logText.get.isSome} .return{Block#(t
         .button{:: .text "Close" .action{self.back}}
         .textArea{:: .text(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
       .if{filling.get.isSome} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
         .label{:: .text(filling.get!.caption)}
-        .textField{:: .width 920 .height 34 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
+        .textField{:: .width 920 .height 40 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
         .pane{:: .centered(False).button{:: .text "Ok" .action{self.ok}}.button{:: .text "Cancel" .action{self.back}}.pack}
         .pack}.pack, Void)}
       .if{editing.get} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
