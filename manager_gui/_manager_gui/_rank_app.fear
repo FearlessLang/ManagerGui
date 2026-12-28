@@ -26,6 +26,11 @@ use base.Sections as Sections;
 use base.TextArea as TextArea;
 use base.Slot as Slot;
 use base.Slots as Slots;
+use base.Image as Image;
+use base.UStr as UStr;
+use base.Byte as Byte;
+use base.FsPath as FsPath;
+use base.FsPaths as FsPaths;
 
 ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
   .let top= {Slots#[mut Pane]}
@@ -156,6 +161,7 @@ Gui:{
 
 Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], header: mut Slot[mut Pane], tabs: mut Slot[mut Sections]): mut Gui -> Block#
   .var[List[Proj]] projs= {{}}
+  .var[List[Opt[Image]]] pictures= {{}}
   .var[Str] selected= {""}
   .var[Desc] desc= {Descs.none}
   .var[List[Out]] outs= {{}}
@@ -216,6 +222,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let d= {self.describe(Find#(next, selected.get))}
       .if{d.isEmpty} .return{Void}
       .do{projs.set next}
+      .do{pictures.set(PicturesOf#(sys.iso, next))}
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
       .if{self.follow(named, 0)} .return{self.refresh}
@@ -299,7 +306,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "No" .action{self.back}}.pack, Void)}
       .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
       .let sel= {self.selectedProj}
-      .do{Block#(Tiles#(w, self, projs.get, sel, 0), Void)}
+      .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}
       .if{sel.isEmpty} .return{Void}
       .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
       .do{area.set(Slots#[mut TextArea])}
@@ -333,11 +340,40 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
     }
   }
 
-Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], sel: Opt[Proj], i: Nat): mut Pane -> Block#[mut Pane]
+Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+  .ok w -> w.wholeFsAccess.insteadOf;
+  .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{
+    .ok l -> l.wholeFsAccess.insteadOf;
+    .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
+    };
+  }}
+PicturesOf:{
+  #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p)}).list;
+  .of(s: mut System, p: Proj): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
+    .openIso u = t
+    .return{base.Svgs#(this.text(Files#u.dataRead.readBytes(this.marker(FsPaths.fromStr(p.path).bytes, p.name + ".fearless")))).image(Width#96, Height#96)}
+    }).run{ .ok i -> Opts#i; .info _ -> {}; };
+  .marker(folder: List[Byte], file: Str): FsPath -> FsPaths.fromBytes(folder ++ (folder.get 0 == (47.getByte) ? { .then -> ("/" + file).u.utf8; .else -> ("\" + file).u.utf16Le }));
+  .text(bytes: List[Byte]): UStr -> Block#[UStr]
+    .let c= {base.UStrCleaners.utf8#("".u)}
+    .let parts= {base.ELists#[UStr]}
+    .do{bytes.flow.for(parts, {ps, b -> ps.add(c.nextByte b).void})}
+    .do{parts.add(c.end).void}
+    .return{parts.seqFlow.join("".u)};
+  }
+
+Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]], sel: Opt[Proj], i: Nat): mut Pane -> Block#[mut Pane]
   .if{i >= (projs.size)} .return{w}
   .let p= {projs.get i}
+  .let picture= {pictures.get i}
   .let selected= {sel.isSome && {sel!.path == (p.path)}}
-  .return{Tiles#(w.button{:: .text(p.caption) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}, g, projs, sel, i + 1)}
+  .return{Tiles#(picture.isEmpty ? {
+    .then -> TileButton#(w, g, p, selected);
+    .else -> w.pane{t -> TileButton#(t.centered(False).mouse{:: .clicked{_, _, _, _, _ -> g.select(p.path)}}.picture{:: .image(picture!) .width 48 .height 48}, g, p, selected).pack};
+    }, g, projs, pictures, sel, i + 1)}
+  }
+TileButton:{ #(w: mut Pane, g: mut Gui, p: Proj, selected: Bool): mut Pane ->
+  w.button{:: .text(p.caption) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}
   }
 
 MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
