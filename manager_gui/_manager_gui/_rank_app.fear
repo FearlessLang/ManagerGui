@@ -60,7 +60,7 @@ Ask:{ .caption: Str; .cmd: Cmd; }
 Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
 
 Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
-  read .caption: Str -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" });
+  read .caption: Str -> this.name.isEmpty ? { .then -> "no name: " + (LogText.fileName(FsPaths.fromStr(this.path))); .else -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" }) };
   }
 Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .path -> path; .name -> name; .kind -> kind; .busy -> busy; .info -> info; } }
 Named:{ .name: Str; .path: Str; .busy: Bool; }
@@ -133,8 +133,8 @@ NamedOf:{
   .of(names: Info, busy: Bool): List[Named] -> names.softMap.flow{k, e -> Nameds#(k, e.softMsg, busy)}.list;
   }
 ProjsOf:{
-  #(meta: Info, named: List[Named]): List[Proj] -> meta.softList.flow.flatMap{p -> this.named(p, named)}.sort{p -> p.caption}.list;
-  .named(p: Info, named: List[Named]): List[Proj] -> named.flow.filter{n -> n.path == ((p.getMap.get "path").getMsg)}.map{n -> Projs#(n.path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.list;
+  #(meta: Info, named: List[Named]): List[Proj] -> meta.softList.flow.map{p -> this.of(p, (p.getMap.get "path").getMsg, named)}.sort{p -> p.caption}.list;
+  .of(p: Info, path: Str, named: List[Named]): Proj -> named.flow.filter{n -> n.path == path}.map{n -> Projs#(path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.first.orValue(Projs#(path, "", (p.getMap.get "kind").getMsg, False, p));
   }
 DescOf:{
   #(state: Str, ms: List[Info], logs: List[Log], tests: Str, docs: List[Str]): Desc -> Descs#(state,
@@ -296,7 +296,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{f.live && {named.flow.any{n -> (n.path == (f.path)) && {n.name == (f.name)}}.not}} .do{f.end}
       .return{self.unfollow(named, i + 1)};
     mut .describe(sel: Opt[Proj]): Opt[Desc] -> Block#[Opt[Desc]]
-      .if{sel.isEmpty} .return{Opts#(Descs.none)}
+      .if{sel.isEmpty || {sel!.name.isEmpty}} .return{Opts#(Descs.none)}
       .let name= {sel!.name}
       .let pk= {self.query{m -> m.packages name}}
       .if{pk.isEmpty} .return{{}}
@@ -388,6 +388,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let sel= {self.selectedProj}
       .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}
       .if{sel.isEmpty} .return{Void}
+      .if{sel!.name.isEmpty} .return{Block#(h.pane{:: .maxPerLine 1 .centered(False)
+        .label{:: .text(sel!.caption)}
+        .label{:: .text(sel!.path)}
+        .pane{:: .centered(False)
+          .button{:: .text "Look again" .action{self.send{m -> m.refreshCache}}}
+          .button{:: .text "Forget" .action{self.send{m -> m.forgetPath(FsPaths.fromStr(sel!.path))}}}
+          .pack}
+        .pack}, Void)}
       .do{Block#(h.pane{:: .maxPerLine 1 .centered(False)
         .label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}
         .pane{b -> MainButton#(b.centered(False), self, sel!, desc.get)
@@ -441,7 +449,8 @@ StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(gui,
   }) + "/stdLib/" + path)}
 PicturesOf:{
   #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p, ps)}).list;
-  .of(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
+  .of(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> p.name.isEmpty ? { .then -> {}; .else -> this.named(s, p, ps) };
+  .named(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t
     .let[Str] file= {p.name + ".fearless"}
     .let[Opt[FsPath]] zip= {Place.zip(u, p.path)}
@@ -530,7 +539,7 @@ DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[St
   .if{i >= (types.size)} .return{a}
   .let type= {types.get i}
   .let mounted= {(p.info.softMap.get "mounts").softMap.opt type}
-  .let[List[Str]] data= {projs.flow.filter{d -> d.kind == "data"}.map{d -> d.name}.sort{n -> n}.list}
+  .let[List[Str]] data= {projs.flow.filter{d -> d.kind == "data" && {d.name.isEmpty.not}}.map{d -> d.name}.sort{n -> n}.list}
   .return{DataRows#(a.pane{r -> Block#[mut Pane]
     .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
     .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
