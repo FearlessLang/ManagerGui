@@ -1,0 +1,60 @@
+Act:{ .run(s: mut System): Void; }
+Fill:{ .caption: Str; .doing: Str; .run(s: mut System, text: Str): Void; }
+
+Place:{
+  .parent(path: Str): Str -> Block#
+    .let bytes= {FsPaths.fromStr(path).bytes}
+    .let[Nat] unit= {bytes.get 0 == (47.getByte) ? { .then -> 1; .else -> 2 }}
+    .let[Byte] slash= {unit == 1 ? { .then -> 47.getByte; .else -> 92.getByte }}
+    .let[Nat] last= {(0 =~~ (bytes.size.getTruncDiv unit)).seqFlow.filter{i -> bytes.get(i * unit) == slash && {unit == 1 || {bytes.get(i * 2 + 1) == (0.getByte)}}}.last!}
+    .return{FsPaths.fromBytes(bytes.subList(0, last * unit)).str};
+  .gui(projs: List[Proj]): Str -> projs.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.first!;
+  .visible(s: mut System, folder: Str): List[FsPath] -> Files#s.dataRead.list(FsPaths.fromStr folder).flow.filter{f -> LogText.fileName f .startsWith "." .not}.list;
+  .zip(s: mut System, folder: Str): Opt[FsPath] -> Block#[Opt[FsPath]]
+    .let all= {this.visible(s, folder)}
+    .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
+    .return{{}};
+  .exists(s: mut System, path: FsPath): Bool -> s.try#(s.iso.close, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.info path}
+    }).run{ .ok _ -> True; .info _ -> False };
+  .put(s: mut System, folder: FsPath, file: Str, content: List[Byte]): Void -> Block#
+    .if{this.exists(s, folder).not} .do{Files#s.dataEdit.makeFolder folder}
+    .return{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, file), content)};
+  }
+
+NameOk:{ #(name: Str): Bool ->
+  name.isEmpty.not && {name.size <= 191} && {this.all(name, "abcdefghijklmnopqrstuvwxyz0123456789_")} && {this.all(name.sub(0, 1), "0123456789").not} && {Strs.has(this.reserved, name).not};
+  .all(text: Str, allowed: Str): Bool -> (0 =~~ (text.size)).seqFlow.all{i -> allowed.contains(text.sub(i, i + 1))};
+  .reserved: List[Str] -> Lists#("con", "prn", "aux", "nul") ++ ((1 =~~= 9).seqFlow.map{i -> "com" + (i.str)}.list) ++ ((1 =~~= 9).seqFlow.map{i -> "lpt" + (i.str)}.list);
+  }
+
+NewProject:{ #(projs: List[Proj]): Fill -> {
+  .caption -> "The name of the new fearless project:";
+  .doing -> "Making the fearless project ";
+  .run(s, name) -> Block#
+    .if{NameOk#name .not} .error{(name.escape) + " is not the name of a fearless project:" | `a name has 1 to 191 characters, and each one is a lowercase letter, a digit or "_";` | "a name does not start with a digit, and is not a name that Windows reserves, as con, nul or com1."}
+    .let folder= {PicturesOf.inside(Place.parent(Place.gui projs), name)}
+    .do{Files#s.dataEdit.makeFolder folder}
+    .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, name + ".fearless"), {})}
+    .return{s.manager.register folder};
+  }}
+
+ImportZip:{ #(projs: List[Proj], sel: Opt[Proj]): Fill -> {
+  .caption -> "The URL of the zip, as the page of the demos gives it. A library goes in the selected project:";
+  .doing -> "Downloading ";
+  .run(s, url) -> Block#
+    .let[Str] file= {url.sub(url.lastIndexOf "/" .match{ .some i -> i + 1; .empty -> 0 }, url.size)}
+    .let[Str] name= {file.endsWith ".zip" ? { .then -> file.sub(0, file.size - 4); .else -> "" }}
+    .if{(url.startsWith "https://" && {NameOk#name} && {name.endsWith "_app" || {name.endsWith "_lib"}}).not} .error{(url.escape) + " is not the URL of a zip that can be added:" | `the URL starts with "https://" and ends with "_app.zip" for a fearless project, as "lights_out_app.zip", or with "_lib.zip" for a library, as "text_kit_lib.zip".`}
+    .if{name.endsWith "_lib" && {sel.isEmpty || {sel!.name.isEmpty}}} .error{file + " is a library: select first the fearless project that will use that library."}
+    .if{name.endsWith "_lib" && {Place.zip(s, sel!.path).isSome}} .error{file + " is a library, and the fearless project " + (sel!.name) + " is in a zip:" | "a library can not be added to a fearless project that is in a zip."}
+    .let content= {s.download.downloadBytes(base.Urls#url, 100_000_000)}
+    .return{name.endsWith "_app" ? { .then -> ImportApp#(s, Place.parent(Place.gui projs), name, file, content); .else -> Place.put(s, PicturesOf.inside(sel!.path, "lib"), file, content) }};
+  }}
+ImportApp:{ #(s: mut System, place: Str, name: Str, file: Str, content: List[Byte]): Void -> Block#
+  .let folder= {PicturesOf.inside(place, name)}
+  .if{Place.exists(s, folder) && {(Place.visible(s, folder.str).flow.map{f -> LogText.fileName f}.join "/") != file}} .error{"The folder" | (folder.str) | "already exists, and holds more than the file " + file + "."}
+  .do{Place.put(s, folder, file, content)}
+  .return{s.manager.register folder}
+  }

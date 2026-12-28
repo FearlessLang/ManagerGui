@@ -20,7 +20,7 @@ LogText:{
   .last(bytes: List[Byte]): Str -> LastPart#(this#(bytes.size <= 400000 ? { .then -> bytes; .else -> bytes.subList(bytes.size - 400000) }));
   .fileName(p: FsPath): Str -> Block#
     .let[Bool] unix= {p.bytes.get 0 == (47.getByte)}
-    .let[Str] text= {unix ? { .then -> this#(p.bytes); .else -> this.of(p.bytes, base.StrCleaners.utf16LeOrElse{{_, _, _, _ -> "?"}}) }}
+    .let[Str] text= {this.of(p.bytes, unix ? { .then -> base.StrCleaners.utf8OrElse{{_, _, _, _ -> "?"}}; .else -> base.StrCleaners.utf16LeOrElse{{_, _, _, _ -> "?"}} }).replaceSimultaneous(Lists#("" |, "?"))}
     .return{text.sub((text.lastIndexOf(unix ? { .then -> "/"; .else -> "\" }))! + 1, text.size)};
   .of(bytes: List[Byte], cleaner: base.F[Str, mut base.StrCleaner]): Str -> Block#
     .let c= {cleaner#""}
