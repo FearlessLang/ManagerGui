@@ -155,6 +155,8 @@ Gui:{
   mut .send(c: Cmd): Void;
   mut .do(a: Act): Void;
   mut .ask(a: Ask): Void;
+  mut .fill(f: Fill): Void;
+  mut .ok: Void;
   mut .back: Void;
   mut .select(path: Str): Void;
   mut .clear(path: Str): Void;
@@ -172,6 +174,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[List[Str]] refused= {{}}
   .var[Opt[Ask]] asked= {{}}
   .var[Opt[Str]] logText= {{}}
+  .var[Opt[Fill]] filling= {{}}
+  .var[Str] typed= {""}
   .var[Nat] openTab= {0}
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
@@ -210,7 +214,16 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{a.run u}
       }).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
     .ask a -> Block#(asked.set(Opts#a), self.render);
-    .back -> Block#(asked.set{}, logText.set{}, self.render);
+    .fill f -> Block#(typed.set "", filling.set(Opts#f), self.render);
+    .ok -> Block#
+      .let[Fill] f= {filling.get!}
+      .let[Str] text= {typed.get}
+      .do{Block#(top!.clear.label{:: .text(f.doing + text)}.pack, Void)}
+      .return{sys.try#(sys.iso.close, {t -> Block#
+        .openIso u = t
+        .return{f.run(u, text)}
+        }).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
+    .back -> Block#(asked.set{}, logText.set{}, filling.set{}, self.render);
     .select path -> Block#
       .do{selected.set path}
       .do{desc.set(Descs.none)}
@@ -254,6 +267,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
       .if{self.follow(named, 0)} .return{self.refresh}
+      .if{refused.get.isEmpty.not || {asked.get.isSome} || {logText.get.isSome} || {filling.get.isSome}} .return{Void}
       .return{self.render};
     mut .follow(named: List[Named], i: Nat): Bool -> Block#[Bool]
       .if{i >= (named.size)} .return{False}
@@ -340,9 +354,16 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{logText.get.isSome} .return{Block#(t
         .button{:: .text "Close" .action{self.back}}
         .textArea{:: .text(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
+      .if{filling.get.isSome} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
+        .label{:: .text(filling.get!.caption)}
+        .textField{:: .width 920 .height 34 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
+        .pane{:: .centered(False).button{:: .text "Ok" .action{self.ok}}.button{:: .text "Cancel" .action{self.back}}.pack}
+        .pack}.pack, Void)}
+      .let[List[Proj]] all= {projs.get}
       .do{Block#(t
         .button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}
         .button{:: .text "Fearless demos" .action{self.do{s -> s.nonPortable.desk.openPage(base.Urls#"https://marcoservetto.github.io/fearless_demos/")}}}
+        .button{:: .text "New project" .action{self.fill(NewProject#(all))}}
         .pack, Void)}
       .let sel= {self.selectedProj}
       .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}

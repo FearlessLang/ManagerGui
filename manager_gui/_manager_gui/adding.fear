@@ -1,6 +1,13 @@
 Act:{ .run(s: mut System): Void; }
+Fill:{ .caption: Str; .doing: Str; .run(s: mut System, text: Str): Void; }
 
 Place:{
+  .parent(path: Str): Str -> Block#
+    .let bytes= {FsPaths.fromStr(path).bytes}
+    .let[Nat] unit= {bytes.get 0 == (47.getByte) ? { .then -> 1; .else -> 2 }}
+    .let[Byte] slash= {unit == 1 ? { .then -> 47.getByte; .else -> 92.getByte }}
+    .let[Nat] last= {(0 =~~ (bytes.size.getTruncDiv unit)).seqFlow.filter{i -> bytes.get(i * unit) == slash && {unit == 1 || {bytes.get(i * 2 + 1) == (0.getByte)}}}.last!}
+    .return{FsPaths.fromBytes(bytes.subList(0, last * unit)).str};
   .gui(projs: List[Proj]): Str -> projs.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.first!;
   .visible(s: mut System, folder: Str): List[FsPath] -> Files#s.dataRead.list(FsPaths.fromStr folder).flow.filter{f -> LogText.fileName f .startsWith "." .not}.list;
   .zip(s: mut System, folder: Str): Opt[FsPath] -> Block#[Opt[FsPath]]
@@ -8,3 +15,20 @@ Place:{
     .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
     .return{{}};
   }
+
+NameOk:{ #(name: Str): Bool ->
+  name.isEmpty.not && {name.size <= 191} && {this.all(name, "abcdefghijklmnopqrstuvwxyz0123456789_")} && {this.all(name.sub(0, 1), "0123456789").not} && {Strs.has(this.reserved, name).not};
+  .all(text: Str, allowed: Str): Bool -> (0 =~~ (text.size)).seqFlow.all{i -> allowed.contains(text.sub(i, i + 1))};
+  .reserved: List[Str] -> Lists#("con", "prn", "aux", "nul") ++ ((1 =~~= 9).seqFlow.map{i -> "com" + (i.str)}.list) ++ ((1 =~~= 9).seqFlow.map{i -> "lpt" + (i.str)}.list);
+  }
+
+NewProject:{ #(projs: List[Proj]): Fill -> {
+  .caption -> "The name of the new fearless project:";
+  .doing -> "Making the fearless project ";
+  .run(s, name) -> Block#
+    .if{NameOk#name .not} .error{(name.escape) + " is not the name of a fearless project:" | `a name has 1 to 191 characters, and each one is a lowercase letter, a digit or "_";` | "a name does not start with a digit, and is not a name that Windows reserves, as con, nul or com1."}
+    .let folder= {PicturesOf.inside(Place.parent(Place.gui projs), name)}
+    .do{Files#s.dataEdit.makeFolder folder}
+    .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, name + ".fearless"), {})}
+    .return{s.manager.register folder};
+  }}
