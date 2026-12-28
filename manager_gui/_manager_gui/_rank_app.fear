@@ -90,7 +90,14 @@ Outs:{
   #(path: Str, parts: List[UStr], dropped: Nat): Out -> { .path -> path; .parts -> parts; .dropped -> dropped; };
   .of(outs: List[Out], path: Str): Out -> outs.flow.filter{o -> o.path == path}.getOpt.match{ .some o -> o; .empty -> this#(path, {}, 0) };
   .with(outs: List[Out], o: Out): List[Out] -> outs.flow.filter{e -> e.path != (o.path)}.list ++ (Lists#o);
-  .last(o: Out): Out -> o.parts.flow.map{t -> t.size}.sum 0 <= 100000 ? { .then -> o; .else -> this.last(this#(o.path, o.parts.without 0, o.dropped + 1)) };
+  .last(o: Out): Out -> Block#
+    .var size= {o.parts.flow.map{t -> t.size}.sum 0}
+    .var i= {0}
+    .loop{size.get <= 100000 ? {
+      .then -> base.Break#;
+      .else -> Block#(size.set(size.get - (o.parts.get(i.get).size)), i.set(i.get + 1), base.Continue#);
+      }}
+    .return{this#(o.path, o.parts.subList(i.get), o.dropped + (i.get))};
   .text(parts: List[UStr]): UStr -> parts.flow.join("".u);
   }
 
