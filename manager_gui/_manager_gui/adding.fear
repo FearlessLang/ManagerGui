@@ -1,3 +1,5 @@
+Act:{ .run(s: mut System): Void; }
+
 Place:{
   .gui(projs: List[Proj]): Str -> projs.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.first!;
   .visible(s: mut System, folder: Str): List[FsPath] -> Files#s.dataRead.list(FsPaths.fromStr folder).flow.filter{f -> LogText.fileName f .startsWith "." .not}.list;
