@@ -353,10 +353,10 @@ MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask], i: Nat): mut Menu -> B
 AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
   .if{i >= (mains.size)} .return{a}
   .let main= {mains.get i}
-  .let[List[Str]] listed= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
-  .let[List[Str]] shown= {listed.isEmpty ? { .then -> Lists#("base.NoManager"); .else -> listed }}
+  .let[List[Str]] saved= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
+  .let[List[Str]] listed= {saved.isEmpty ? { .then -> Lists#("base.NoManager", "base.NoNonPortable"); .else -> saved }}
   .return{AttenuatorRows#(a.pane{:: .centered(False)
-    .label{:: .text(main + ": " + (shown.flow.join(" ")))}
+    .label{:: .text(main + ": " + (listed.flow.join(" ")))}
     .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(RemoveItems#(mm, g, p, main, listed, 0), g, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list, 0)}}}
     .pack}, g, p, d, mains, i + 1)}
   }
