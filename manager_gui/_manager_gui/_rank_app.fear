@@ -95,7 +95,7 @@ Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> Blo
   .return{mut LiveFollower: Follower{ .path -> path; .name -> name; .live -> live.get; .cursor -> c; .end -> Block#(c.stop, live.set False); }}
   }
 
-ErrText:{ #(i: Info): Str -> (i.getMap.get "info").getMsg }
+ErrText:{ #(i: Info): Str -> (i.getMap.get "info").msg.orValue((i.getMap.get "info").prettyStr) }
 Line:{ #(e: FollowEvent): Str -> e.match{
   .compile -> "[compile]" | "";
   .run m -> "[run " + m + "]" | "";
@@ -316,9 +316,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{Opts#(Strs.cons(m!, rest!))};
     mut .manifest(name: Str, pkg: Str): Opt[Info] -> Block#[Opt[Info]]
       .if{(pkg == "base") && {baseManifest.get.isSome}} .return{baseManifest.get}
-      .let info= {self.query{m -> m.packageInfo(name, pkg)}}
-      .if{info.isEmpty} .return{{}}
-      .let[Opt[Info]] res= {Opts#(Manifest#(info!))}
+      .let[Opt[Info]] res= {self.query{m -> Manifest#(m.packageInfo(name, pkg))}}
+      .if{res.isEmpty} .return{{}}
       .if{pkg == "base"} .do{baseManifest.set res}
       .return{res};
     .tick -> Block#
