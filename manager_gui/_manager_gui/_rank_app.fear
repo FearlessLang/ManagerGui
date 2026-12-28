@@ -28,6 +28,7 @@ use base.Slot as Slot;
 use base.Slots as Slots;
 use base.Image as Image;
 use base.UStr as UStr;
+use base.SvgFile as SvgFile;
 use base.Byte as Byte;
 use base.FsPath as FsPath;
 use base.FsPaths as FsPaths;
@@ -351,8 +352,17 @@ PicturesOf:{
   #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p)}).list;
   .of(s: mut System, p: Proj): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t
-    .return{base.Svgs#(this.text(Files#u.dataRead.readBytes(this.marker(FsPaths.fromStr(p.path).bytes, p.name + ".fearless")))).image(Width#96, Height#96)}
+    .let path= {this.marker(FsPaths.fromStr(p.path).bytes, p.name + ".fearless")}
+    .let bytes= {Files#u.dataRead.readBytes path}
+    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path); }}
     }).run{ .ok i -> Opts#i; .info _ -> {}; };
+  .random(s: mut System, path: FsPath): Image -> Block#[Image]
+    .let all= {IconFiles.all}
+    .let f= {all.get(s.randomSeed.getRem(all.size))}
+    .let text= {s.assetRead.readUStr(f.path, f.diskPath, f.zipSteps, f.zipEntry, base.UStrCleaners.utf8)}
+    .do{Files#s.dataEdit.writeBytes(path, text.utf8)}
+    .return{this.image text};
+  .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
   .marker(folder: List[Byte], file: Str): FsPath -> FsPaths.fromBytes(folder ++ (folder.get 0 == (47.getByte) ? { .then -> ("/" + file).u.utf8; .else -> ("\" + file).u.utf16Le }));
   .text(bytes: List[Byte]): UStr -> Block#[UStr]
     .let c= {base.UStrCleaners.utf8#("".u)}
