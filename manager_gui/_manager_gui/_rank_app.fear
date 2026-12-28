@@ -332,7 +332,7 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc): mut 
   .section.label{:: .text "Data"}.and.pane{a -> Rows#(DataRows#(a, g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts"))))}
   .section.label{:: .text "Project"}.and.pane{a -> Rows#(a
     .pane{:: .centered(False) .label{:: .text(p.path)}
-      .button{:: .text "Forget" .action{g.ask(Asks#("Forget this fearless project? This window has no way to register a fearless project.", {m -> m.forget(p.name)}))}}
+      .button{:: .text "Forget" .action{g.ask(Asks#(`Forget the fearless project "` + (p.name) + `"? This window has no way to register a fearless project.`, {m -> m.forget(p.name)}))}}
       .button{:: .text "Delete cache" .action{g.send{m -> m.deleteCache(p.name)}}}
       .pack}
     .pane{:: .centered(False) .label{:: .text("Kind: " + (p.kind))}
