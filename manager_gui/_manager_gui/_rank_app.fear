@@ -313,9 +313,9 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
     .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
     }
   .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
-  .section.label{:: .text "Logs"}.and.pane{a -> LogRows#(a .fill .maxPerLine 1 .centered(False) .stackScroll(True), g, d.logs, 0)}
-  .section.label{:: .text "Attenuators"}.and.pane{a -> AttenuatorRows#(a .fill .maxPerLine 1 .centered(False), g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")), 0)}
-  .section.label{:: .text "Data"}.and.pane{a -> DataRows#(a .fill .maxPerLine 1 .centered(False), g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts")), 0)}
+  .section.label{:: .text "Logs"}.and.pane{a -> LogRows#(a .fill .maxPerLine 1 .centered(False) .stackScroll(True), g, d.logs)}
+  .section.label{:: .text "Attenuators"}.and.pane{a -> AttenuatorRows#(a .fill .maxPerLine 1 .centered(False), g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")))}
+  .section.label{:: .text "Data"}.and.pane{a -> DataRows#(a .fill .maxPerLine 1 .centered(False), g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts")))}
   .section.label{:: .text "Project"}.and.pane{:: .fill .maxPerLine 1 .centered(False)
     .pane{:: .centered(False) .label{:: .text(p.path)}
       .button{:: .text "Forget" .action{g.ask(Asks#("Forget this fearless project? This window has no way to register a fearless project.", {m -> m.forget(p.name)}))}}
@@ -350,14 +350,10 @@ PicturesOf:{
     .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, this.inside(gui.get 0, "../../" + (IconsOf#u))); }}
     }).run{ .ok i -> Opts#i; .info _ -> {}; };
   .random(s: mut System, path: FsPath, icons: FsPath): Image -> Block#[Image]
-    .let all= {Files#s.dataRead.list(icons).flow.map(s.iso, {t, f -> this.icons(t, f)}).list.flow.flatMap{l -> l}.list}
+    .let all= {Files#s.dataRead.list(icons).flow.map(s.iso, {t, f -> LogsOf.paths(t, f)}).list.flow.flatMap{l -> l}.list}
     .let bytes= {Files#s.dataRead.readBytes(all.get(s.randomSeed.getRem(all.size)))}
     .do{Files#s.dataEdit.writeBytes(path, bytes)}
     .return{this.image(this.text bytes)};
-  .icons(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.close, {t -> Block#
-    .openIso u = t
-    .return{Files#u.dataRead.list folder}
-    }).run{ .ok l -> l; .info _ -> {}; };
   .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
   .inside(folder: Str, path: Str): FsPath -> Block#[FsPath]
     .let bytes= {FsPaths.fromStr(folder).bytes}
@@ -388,12 +384,11 @@ TileButton:{ #(w: mut Pane, g: mut Gui, p: Proj, selected: Bool): mut Pane ->
 MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
   .if{p.busy} .return{h.button{:: .text "Terminate" .action{g.send{m -> m.terminate(p.name)}}}}
   .if{(d.state != "upToDate") || {d.mains.isEmpty} || {p.kind != "code"}} .return{h.button{:: .text "Compile" .action{g.send{m -> m.compile(p.name)}}}}
-  .return{h.button{b -> b .text "Run" .action{b.openMenu{mm -> MenuItems#(mm, g, d.mains.flow.map{main -> Asks#(main, {m -> m.run(p.name, main)})}.list, 0)}}}}
+  .return{h.button{b -> b .text "Run" .action{b.openMenu{mm -> MenuItems#(mm, g, d.mains.flow.map{main -> Asks#(main, {m -> m.run(p.name, main)})}.list)}}}}
   }
-MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask], i: Nat): mut Menu -> Block#[mut Menu]
-  .if{i >= (items.size)} .return{mm}
-  .return{MenuItems#(mm.item{:: .text(items.get(i).caption) .action{g.send(items.get(i).cmd)}}, g, items, i + 1)}
-  }
+MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask]): mut Menu -> Block#(
+  items.flow.for{a -> Block#(mm.item{:: .text(a.caption) .action{g.send(a.cmd)}}, Void)},
+  mm)}
 
 TestsTab:{ #(b: mut base.Border, lines: List[Str]): mut base.Border -> b
   .north.pane{:: .fill .centered(False) .label{:: .text(lines.get 0)}}
@@ -402,33 +397,26 @@ TestsTab:{ #(b: mut base.Border, lines: List[Str]): mut base.Border -> b
     .center.textArea{:: .fill .text(lines.size <= 2 ? { .then -> ""; .else -> lines.subList 2 .flow.join("" |) }) .editable(False)}
     }
   }
-LogRows:{ #(a: mut Pane, g: mut Gui, logs: List[Log], i: Nat): mut Pane -> Block#[mut Pane]
-  .if{i >= (logs.size)} .return{a}
-  .return{LogRows#(a.pane{:: .centered(False).label{:: .text(logs.get(i).name)}.button{:: .text "Show" .action{g.showLog(logs.get i)}}.pack}, g, logs, i + 1)}
-  }
-AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
-  .if{i >= (mains.size)} .return{a}
-  .let main= {mains.get i}
+LogRows:{ #(a: mut Pane, g: mut Gui, logs: List[Log]): mut Pane -> Block#(
+  logs.flow.for{log -> Block#(a.pane{:: .centered(False).label{:: .text(log.name)}.button{:: .text "Show" .action{g.showLog log}}.pack}, Void)},
+  a)}
+AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str]): mut Pane -> Block#(mains.flow.for{main -> Block#
   .let[List[Str]] saved= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
   .let[List[Str]] listed= {saved.isEmpty ? { .then -> Lists#("base.NoManager", "base.NoNonPortable"); .else -> saved }}
-  .return{AttenuatorRows#(a.pane{:: .centered(False)
+  .let[List[Ask]] removes= {listed.flow.map{t -> Asks#("Remove " + t, {m -> m.attenuate(p.name, main, listed.flow.filter{o -> o != t}.list)})}.list}
+  .let[List[Ask]] adds= {d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list}
+  .return{Block#(a.pane{:: .centered(False)
     .label{:: .text(main + ": " + (listed.flow.join(" ")))}
-    .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(RemoveItems#(mm, g, p, main, listed, 0), g, d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list, 0)}}}
-    .pack}, g, p, d, mains, i + 1)}
-  }
-RemoveItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, main: Str, listed: List[Str], i: Nat): mut Menu -> Block#[mut Menu]
-  .if{i >= (listed.size)} .return{mm}
-  .return{RemoveItems#(mm.item{:: .text("Remove " + (listed.get i)) .action{g.send{m -> m.attenuate(p.name, main, listed.flow.filter{t -> t != (listed.get i)}.list)}}}, g, p, main, listed, i + 1)}
-  }
+    .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(mm, g, removes ++ adds)}}}
+    .pack}, Void)}
+  }, a)}
 
-DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
-  .if{i >= (types.size)} .return{a}
-  .let type= {types.get i}
+DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str]): mut Pane -> Block#(types.flow.for{type -> Block#
   .let mounted= {(p.info.softMap.get "mounts").softMap.opt type}
   .let[List[Str]] data= {projs.flow.filter{d -> d.kind == "data"}.map{d -> d.name}.sort{n -> n}.list}
-  .return{DataRows#(a.pane{r -> Block#[mut Pane]
+  .return{Block#(a.pane{r -> Block#[mut Pane]
     .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
     .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
-    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list, 0)}}}.pack}
-    }, g, p, projs, types, i + 1)}
-  }
+    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list)}}}.pack}
+    }, Void)}
+  }, a)}
