@@ -172,6 +172,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
   .let followers= {base.ELists#[mut Follower]}
+  .let marks= {base.ELists#[mut Mark]}
   .var[mut Slot[mut UTextArea]] area= {Slots#[mut UTextArea]}
   .var[Out] shown= {Outs#("", {}, 0)}
   .return{mut GuiState: Gui{'self
@@ -196,10 +197,13 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .back -> Block#(asked.set{}, logText.set{}, self.render);
     .select path -> Block#
       .do{selected.set path}
+      .do{self.mark}
       .do{desc.set(Descs.none)}
       .let d= {self.describe(self.selectedProj)}
-      .if{d.isSome} .do{desc.set(d!)}
-      .return{self.render};
+      .if{d.isEmpty} .return{Void}
+      .do{desc.set(d!)}
+      .return{self.project};
+    mut .mark: Void -> Block#(marks.removeIf{m -> Block#(m#(selected.get), False)}, Void);
     .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), self.render);
     .showLog log -> self.read(log).run{
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
@@ -281,9 +285,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .render: Void -> Block#
       .let t= {top!.clear}
       .let w= {tiles!.clear}
-      .let h= {header!.clear}
-      .do{NoSections#(tabs!)}
-      .do{area.set(Slots#[mut UTextArea])}
+      .do{self.noProject}
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
         .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
@@ -295,10 +297,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "Close" .action{self.back}}
         .textArea{:: .text(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
       .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
+      .do{Block#(marks.clear, Tiles#(w, self, projs.get, pictures.get, marks, 0), self.mark)}
+      .return{self.project};
+    mut .noProject: Void -> Block#(header!.clear, NoSections#(tabs!), area.set(Slots#[mut UTextArea]));
+    mut .project: Void -> Block#
+      .do{self.noProject}
       .let sel= {self.selectedProj}
-      .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}
       .if{sel.isEmpty} .return{Void}
-      .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
+      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
       .do{shown.set(Outs.of(outs.get, selected.get))}
       .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.text(shown.get.parts), area.get).expand(openTab.get), Void)};
     }}
@@ -369,18 +375,18 @@ PicturesOf:{
     .return{parts.seqFlow.join("".u)};
   }
 
-Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]], sel: Opt[Proj], i: Nat): mut Pane -> Block#[mut Pane]
+Mark:{ mut #(selected: Str): Void }
+Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]], marks: mut base.EList[mut Mark], i: Nat): mut Pane -> Block#[mut Pane]
   .if{i >= (projs.size)} .return{w}
   .let p= {projs.get i}
   .let picture= {pictures.get i}
-  .let selected= {sel.isSome && {sel!.path == (p.path)}}
   .return{Tiles#(picture.isEmpty ? {
-    .then -> TileButton#(w, g, p, selected);
-    .else -> w.pane{t -> TileButton#(t.centered(False).mouse{:: .clicked{_, _, _, _, _ -> g.select(p.path)}}.picture{:: .image(picture!) .width 48 .height 48}, g, p, selected).pack};
-    }, g, projs, pictures, sel, i + 1)}
+    .then -> TileButton#(w, g, p, marks);
+    .else -> w.pane{t -> TileButton#(t.centered(False).mouse{:: .clicked{_, _, _, _, _ -> g.select(p.path)}}.picture{:: .image(picture!) .width 48 .height 48}, g, p, marks).pack};
+    }, g, projs, pictures, marks, i + 1)}
   }
-TileButton:{ #(w: mut Pane, g: mut Gui, p: Proj, selected: Bool): mut Pane ->
-  w.button{:: .text(p.caption) .background(selected ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }) .action{g.select(p.path)}}
+TileButton:{ #(w: mut Pane, g: mut Gui, p: Proj, marks: mut base.EList[mut Mark]): mut Pane ->
+  w.button{b -> Block#(marks.add{s -> Block#(b.background(s == (p.path) ? { .then -> Color.rgb(204, 228, 247); .else -> Color.ghostWhite }), Void)}, b.text(p.caption) .action{g.select(p.path)})}
   }
 
 MainButton:{ #(h: mut Pane, g: mut Gui, p: Proj, d: Desc): mut Pane -> Block#[mut Pane]
