@@ -35,7 +35,7 @@ UnitTests:{ #(name: Str, text: Str): UnitTest -> { .name -> name; .text -> text;
 TestsText:{
   #(log: Str): Str -> Block#
     .let[List[Str]] parts= {log.split "<testcase "}
-    .let[List[Str]] plans= {parts.get 0 .split("" |)}
+    .let[List[Str]] plans= {log.split("" |)}
     .let[List[UnitTest]] run= {this.planned(plans, "PLAN RUN ")}
     .let[List[UnitTest]] disabled= {this.planned(plans, "PLAN DISABLED ")}
     .let[List[Str]] results= {parts.without 0 .flow.filter{t -> t.contains "</testcase>"}.list}

@@ -23,7 +23,7 @@ use base.FollowEvent as FollowEvent;
 use base.Pane as Pane;
 use base.Menu as Menu;
 use base.Sections as Sections;
-use base.TextArea as TextArea;
+use base.UTextArea as UTextArea;
 use base.Slot as Slot;
 use base.Slots as Slots;
 use base.Image as Image;
@@ -80,12 +80,14 @@ StateText:{ #(state: Str): Str -> Block#[Str]
   .return{"unknown"}
   }
 
-Out:{ .path: Str; .text: Str; }
+Out:{ .path: Str; .parts: List[UStr]; .dropped: Nat; }
 LastPart:{ #(s: Str): Str -> s.size <= 100000 ? { .then -> s; .else -> s.sub(s.size - 100000, s.size) } }
 Outs:{
-  #(path: Str, text: Str): Out -> { .path -> path; .text -> text; };
-  .of(outs: List[Out], path: Str): Str -> outs.flow.filter{o -> o.path == path}.map{o -> o.text}.join("");
-  .with(outs: List[Out], path: Str, text: Str): List[Out] -> outs.flow.filter{o -> o.path != path}.list ++ (Lists#(this#(path, text)));
+  #(path: Str, parts: List[UStr], dropped: Nat): Out -> { .path -> path; .parts -> parts; .dropped -> dropped; };
+  .of(outs: List[Out], path: Str): Out -> outs.flow.filter{o -> o.path == path}.getOpt.match{ .some o -> o; .empty -> this#(path, {}, 0) };
+  .with(outs: List[Out], o: Out): List[Out] -> outs.flow.filter{e -> e.path != (o.path)}.list ++ (Lists#o);
+  .last(o: Out): Out -> o.parts.flow.map{t -> t.size}.sum 0 <= 100000 ? { .then -> o; .else -> this.last(this#(o.path, o.parts.without 0, o.dropped + 1)) };
+  .text(parts: List[UStr]): UStr -> parts.flow.join("".u);
   }
 
 Follower:{ read .path: Str; read .name: Str; read .live: Bool; mut .cursor: mut CapFollowCursor; mut .end: Void; }
@@ -95,12 +97,12 @@ Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> Blo
   }
 
 ErrText:{ #(i: Info): Str -> (i.getMap.get "info").getMsg }
-Line:{ #(e: FollowEvent): Str -> e.match{
-  .compile -> "[compile]" | "";
-  .run m -> "[run " + m + "]" | "";
-  .output t -> t.readStr(base.StrCleaners.softText);
-  .compileError -> "[compile error]" | "";
-  .terminated -> "[ended]" | "";
+Line:{ #(e: FollowEvent): UStr -> e.match{
+  .compile -> ("[compile]" |).u;
+  .run m -> ("[run " + m + "]" |).u;
+  .output t -> t.readUStr(base.UStrCleaners.text);
+  .compileError -> ("[compile error]" |).u;
+  .terminated -> ("[ended]" |).u;
   }}
 IsOutput:{ #(e: FollowEvent): Bool -> e.match{ .compile -> False; .run _ -> False; .output _ -> True; .compileError -> False; .terminated -> False; } }
 Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
@@ -174,8 +176,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
   .let followers= {base.ELists#[mut Follower]}
-  .var[mut Slot[mut TextArea]] area= {Slots#[mut TextArea]}
-  .var[Str] shown= {""}
+  .var[mut Slot[mut UTextArea]] area= {Slots#[mut UTextArea]}
+  .var[Out] shown= {Outs#("", {}, 0)}
   .return{mut GuiState: Gui{'self
     .started -> Block#(self.listen, self.refresh);
     .closed -> Block#
@@ -211,7 +213,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let d= {self.describe(self.selectedProj)}
       .if{d.isSome} .do{desc.set(d!)}
       .return{self.render};
-    .clear path -> Block#(outs.set(Outs.with(outs.get, path, "")), self.render);
+    .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), self.render);
     .showLog log -> self.read(log).run{
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
       .info e -> self.refuse(ErrText#e);
@@ -310,18 +312,21 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
           };
         .info _ -> Block#(f.end, self.refresh);
         }};
-    mut .output(path: Str, text: Str): Void -> outs.set(Outs.with(outs.get, path, LastPart#(Outs.of(outs.get, path) + text)));
+    mut .output(path: Str, text: UStr): Void -> Block#
+      .let out= {Outs.of(outs.get, path)}
+      .return{outs.set(Outs.with(outs.get, Outs.last(Outs#(path, out.parts ++ (Lists#text), out.dropped))))};
     mut .show: Void -> Block#
       .let out= {Outs.of(outs.get, selected.get)}
-      .if{area.get.isFull.not || {out == (shown.get)}} .return{Void}
-      .do{Block#(out.startsWith(shown.get) ? { .then -> area.get!.append(out.sub(shown.get.size, out.size)); .else -> area.get!.text out }, Void)}
+      .let old= {shown.get}
+      .if{area.get.isFull.not || {out.dropped + (out.parts.size) == (old.dropped + (old.parts.size))}} .return{Void}
+      .do{Block#(out.dropped == (old.dropped) ? { .then -> area.get!.uAppend(Outs.text(out.parts.subList(old.parts.size))); .else -> area.get!.uText(Outs.text(out.parts)) }, Void)}
       .return{shown.set out};
     mut .render: Void -> Block#
       .let t= {top!.clear}
       .let w= {tiles!.clear}
       .let h= {header!.clear}
       .do{NoSections#(tabs!)}
-      .do{area.set(Slots#[mut TextArea])}
+      .do{area.set(Slots#[mut UTextArea])}
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
         .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
@@ -338,7 +343,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{sel.isEmpty} .return{Void}
       .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
       .do{shown.set(Outs.of(outs.get, selected.get))}
-      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, shown.get, area.get).expand(openTab.get), Void)};
+      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.text(shown.get.parts), area.get).expand(openTab.get), Void)};
     }}
   }
 
@@ -347,9 +352,9 @@ NoSections:{ #(s: mut Sections): Void -> Block#
   .do{Block#(s.remove 0, Void)}
   .return{this#s}
   }
-Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: Str, area: mut Slot[mut TextArea]): mut Sections -> s
+Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: UStr, area: mut Slot[mut UTextArea]): mut Sections -> s
   .section.label{:: .text "Output"}.and.border{:: .fill
-    .center.textArea{:: .fill .text out .editable(False) .save area}
+    .center.uTextArea{:: .fill .uText out .editable(False) .save area}
     .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
     }
   .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
