@@ -58,12 +58,12 @@ Query:{ .run(m: mut CapManager): Info; }
 Ask:{ .caption: Str; .cmd: Cmd; }
 Asks:{ #(caption: Str, cmd: Cmd): Ask -> { .caption -> caption; .cmd -> cmd; } }
 
-Proj:{ read .path: Str; read .name: Str; read .kind: Str; read .busy: Bool; read .info: Info;
+Proj:{ read .name: Str; read .busy: Bool; read .info: Info;
+  read .path: Str -> (this.info.getMap.get "path").getMsg;
+  read .kind: Str -> (this.info.getMap.get "kind").getMsg;
   read .caption: Str -> this.name+": "+(this.kind)+(this.busy ? { .then -> ", busy"; .else -> "" });
   }
-Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .path -> path; .name -> name; .kind -> kind; .busy -> busy; .info -> info; } }
-Named:{ .name: Str; .path: Str; .busy: Bool; }
-Nameds:{ #(name: Str, path: Str, busy: Bool): Named -> { .name -> name; .path -> path; .busy -> busy; } }
+Projs:{ #(name: Str, busy: Bool, info: Info): Proj -> { .name -> name; .busy -> busy; .info -> info; } }
 
 Desc:{ .state: Str; .manifests: List[Info]; .logs: List[Log]; .tests: Str;
   .mains: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list);
@@ -126,13 +126,9 @@ Strs:{
   .keys(i: Info): List[Str] -> i.softMap.keys.list;
   }
 Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> projs.flow.filter{p -> p.path == path}.getOpt }
-NamedOf:{
-  #(names: Info): List[Named] -> this.of(names.softMap.get "busy", True) ++ (this.of(names.softMap.get "available", False));
-  .of(names: Info, busy: Bool): List[Named] -> names.softMap.flow{k, e -> Nameds#(k, e.softMsg, busy)}.list;
-  }
 ProjsOf:{
-  #(meta: Info, named: List[Named]): List[Proj] -> meta.softList.flow.flatMap{p -> this.named(p, named)}.sort{p -> p.caption}.list;
-  .named(p: Info, named: List[Named]): List[Proj] -> named.flow.filter{n -> n.path == ((p.getMap.get "path").getMsg)}.map{n -> Projs#(n.path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.list;
+  #(meta: Info, names: Info): List[Proj] -> (this.of(meta, names.softMap.get "busy", True) ++ (this.of(meta, names.softMap.get "available", False))).flow.sort{p -> p.caption}.list;
+  .of(meta: Info, names: Info, busy: Bool): List[Proj] -> names.softMap.flow{name, path -> meta.softList.flow.map{i -> Projs#(name, busy, i)}.filter{p -> p.path == (path.softMsg)}.list}.flatMap{ps -> ps}.list;
   }
 Packages:{ #(m: mut CapManager, name: Str, baseManifest: Opt[Info]): Info -> Block#
   .let[Info] packages= {m.packages name}
@@ -222,23 +218,22 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .refresh: Void -> Block#
       .let got= {self.query{m -> Infos.list(m.metadata, m.names)}}
       .if{got.isEmpty} .return{Void}
-      .let[List[Named]] named= {NamedOf#(got!.getList.get 1)}
-      .let[List[Proj]] next= {ProjsOf#(got!.getList.get 0, named)}
+      .let[List[Proj]] next= {ProjsOf#(got!.getList.get 0, got!.getList.get 1)}
       .let d= {self.describe(Find#(next, selected.get))}
       .if{d.isEmpty} .return{Void}
       .do{projs.set next}
       .do{pictures.set(PicturesOf#(sys.iso, next))}
       .do{desc.set(d!)}
-      .do{self.unfollow named}
+      .do{self.unfollow next}
       .let before= {followers.size}
-      .do{named.flow.for{n -> followers.any{f -> f.path == (n.path)} ? { .then -> Void; .else -> self.follow n }}}
+      .do{next.flow.for{n -> followers.any{f -> f.path == (n.path)} ? { .then -> Void; .else -> self.follow n }}}
       .if{followers.size > before} .return{self.refresh}
       .return{self.render};
-    mut .follow(n: Named): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
       .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
       .info e -> self.refuse(ErrText#e);
       };
-    mut .unfollow(named: List[Named]): Void -> Block#(followers.removeIf{f -> named.flow.any{n -> (n.path == (f.path)) && {n.name == (f.name)}} ? { .then -> False; .else -> Block#(f.cursor.stop, True) }}, Void);
+    mut .unfollow(current: List[Proj]): Void -> Block#(followers.removeIf{f -> current.flow.any{n -> (n.path == (f.path)) && {n.name == (f.name)}} ? { .then -> False; .else -> Block#(f.cursor.stop, True) }}, Void);
     mut .describe(sel: Opt[Proj]): Opt[Desc] -> Block#[Opt[Desc]]
       .if{sel.isEmpty} .return{Opts#(Descs.none)}
       .let name= {sel!.name}
