@@ -157,6 +157,8 @@ Gui:{
   mut .ask(a: Ask): Void;
   mut .fill(f: Fill): Void;
   mut .ok: Void;
+  mut .edit: Void;
+  mut .save: Void;
   mut .back: Void;
   mut .select(path: Str): Void;
   mut .clear(path: Str): Void;
@@ -176,6 +178,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[Opt[Str]] logText= {{}}
   .var[Opt[Fill]] filling= {{}}
   .var[Str] typed= {""}
+  .var[Bool] editing= {False}
   .var[Nat] openTab= {0}
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
@@ -223,7 +226,16 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .openIso u = t
         .return{f.run(u, text)}
         }).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
-    .back -> Block#(asked.set{}, logText.set{}, filling.set{}, self.render);
+    .edit -> Block#
+      .let m= {self.query{m -> m.metadata}}
+      .if{m.isEmpty} .return{Void}
+      .do{typed.set(m!.prettyStr)}
+      .do{editing.set True}
+      .return{self.render};
+    .save -> Block#
+      .let[Str] text= {typed.get}
+      .return{sys.try#(sys.manager.iso.close, {m -> m.editMetadata(Infos.fromStr text)}).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
+    .back -> Block#(Block#(asked.set{}, logText.set{}, filling.set{}, editing.set False), self.render);
     .select path -> Block#
       .do{selected.set path}
       .do{desc.set(Descs.none)}
@@ -267,7 +279,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
       .if{self.follow(named, 0)} .return{self.refresh}
-      .if{refused.get.isEmpty.not || {asked.get.isSome} || {logText.get.isSome} || {filling.get.isSome}} .return{Void}
+      .if{refused.get.isEmpty.not || {asked.get.isSome} || {logText.get.isSome} || {filling.get.isSome} || {editing.get}} .return{Void}
       .return{self.render};
     mut .follow(named: List[Named], i: Nat): Bool -> Block#[Bool]
       .if{i >= (named.size)} .return{False}
@@ -359,6 +371,10 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .textField{:: .width 920 .height 34 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
         .pane{:: .centered(False).button{:: .text "Ok" .action{self.ok}}.button{:: .text "Cancel" .action{self.back}}.pack}
         .pack}.pack, Void)}
+      .if{editing.get} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
+        .pane{:: .centered(False).button{:: .text "Save" .action{self.save}}.button{:: .text "Cancel" .action{self.back}}.pack}
+        .textArea{:: .text(typed.get) .width 940 .height 540 .onEdit{e -> typed.set(e.text)}}
+        .pack}.pack, Void)}
       .let[List[Proj]] all= {projs.get}
       .do{Block#(t
         .button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}
@@ -367,6 +383,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "Add from the web" .action{self.fill(ImportZip#(all, self.selectedProj))}}
         .button{:: .text "Add from this computer" .action{self.do{s -> s.nonPortable.desk.pick(Lists#"zip").match{ .some p -> s.manager.register p; .empty -> Void }}}}
         .button{:: .text "New project" .action{self.fill(NewProject#(all))}}
+        .button{:: .text "Edit metadata" .action{self.edit}}
         .pack, Void)}
       .let sel= {self.selectedProj}
       .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}
