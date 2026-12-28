@@ -39,7 +39,6 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
   .let tabs= {Slots#[mut Sections]}
   .let g= {Guis#(sys, top, tiles, header, tabs)}
   .do{sys.gui.name "Fearless" .run{f -> Block#(f
-    .title "Fearless"
     .virtualPixelSpace(Width#1000, Height#640)
     .modelFps(5, {:: .action{g.tick}})
     .content.border{::
