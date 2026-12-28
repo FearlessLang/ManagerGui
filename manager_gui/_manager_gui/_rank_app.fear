@@ -178,6 +178,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[Opt[Str]] logText= {{}}
   .var[Opt[Fill]] filling= {{}}
   .var[Str] typed= {""}
+  .var[Nat] ticksToWork= {0}
   .var[Bool] editing= {False}
   .var[Nat] openTab= {0}
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
@@ -218,10 +219,13 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       }).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
     .ask a -> Block#(asked.set(Opts#a), self.render);
     .fill f -> Block#(typed.set "", filling.set(Opts#f), self.render);
-    .ok -> Block#
+    .ok -> Block#(top!.clear.label{:: .text(filling.get!.doing + (typed.get))}.pack, ticksToWork.set 2);
+    mut .work: Void -> Block#
+      .if{ticksToWork.get == 0} .return{Void}
+      .do{ticksToWork.set(ticksToWork.get - 1)}
+      .if{ticksToWork.get == 1} .return{Void}
       .let[Fill] f= {filling.get!}
       .let[Str] text= {typed.get}
-      .do{Block#(top!.clear.label{:: .text(f.doing + text)}.pack, Void)}
       .return{sys.try#(sys.iso.close, {t -> Block#
         .openIso u = t
         .return{f.run(u, text)}
@@ -321,6 +325,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{pkg == "base"} .do{baseManifest.set res}
       .return{res};
     .tick -> Block#
+      .do{self.work}
       .do{self.changed}
       .do{self.followed 0}
       .return{self.show};
