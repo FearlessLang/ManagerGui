@@ -66,10 +66,10 @@ Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .p
 Named:{ .name: Str; .path: Str; .busy: Bool; }
 Nameds:{ #(name: Str, path: Str, busy: Bool): Named -> { .name -> name; .path -> path; .busy -> busy; } }
 
-Desc:{ .state: Str; .mains: List[Str]; .attenuators: List[Str]; .dataTypes: List[Str]; }
+Desc:{ .state: Str; .mains: List[Str]; .attenuators: List[Str]; .dataTypes: List[Str]; .logs: List[Log]; .tests: Str; }
 Descs:{
-  #(state: Str, mains: List[Str], attenuators: List[Str], dataTypes: List[Str]): Desc -> { .state -> state; .mains -> mains; .attenuators -> attenuators; .dataTypes -> dataTypes; };
-  .none: Desc -> this#("unknown", {}, {}, {});
+  #(state: Str, mains: List[Str], attenuators: List[Str], dataTypes: List[Str], logs: List[Log], tests: Str): Desc -> { .state -> state; .mains -> mains; .attenuators -> attenuators; .dataTypes -> dataTypes; .logs -> logs; .tests -> tests; };
+  .none: Desc -> this#("unknown", {}, {}, {}, {}, "");
   }
 StateText:{ #(state: Str): Str -> Block#[Str]
   .if{state == "upToDate"} .return{"up to date"}
@@ -138,10 +138,12 @@ ProjsOf:{
   .named(p: Info, named: List[Named]): List[Proj] -> named.flow.filter{n -> n.path == ((p.getMap.get "path").getMsg)}.map{n -> Projs#(n.path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.list;
   }
 DescOf:{
-  #(state: Str, ms: List[Info]): Desc -> Descs#(state,
+  #(state: Str, ms: List[Info], logs: List[Log], tests: Str): Desc -> Descs#(state,
     Strs.sorted(ms.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list),
     Strs.sorted(ms.flow.flatMap{m -> Strs.of(m.softMap.get "attenuators")}.list),
-    Strs.sorted(ms.flow.flatMap{m -> this.data m}.list));
+    Strs.sorted(ms.flow.flatMap{m -> this.data m}.list),
+    logs,
+    tests);
   .data(m: Info): List[Str] -> Strs.of(m.softMap.get "dataRead") ++ (Strs.of(m.softMap.get "dataEdit"));
   }
 Manifest:{ #(pkg: Info): Info -> Infos.fromStr((pkg.getMap.get "manifest").getMsg) }
@@ -155,6 +157,7 @@ Gui:{
   mut .back: Void;
   mut .select(path: Str): Void;
   mut .clear(path: Str): Void;
+  mut .showLog(log: Log): Void;
   mut .closeError: Void;
   mut .tab(i: Nat): Void;
   }
@@ -167,6 +170,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[List[Out]] outs= {{}}
   .var[List[Str]] refused= {{}}
   .var[Opt[Ask]] asked= {{}}
+  .var[Opt[Str]] logText= {{}}
   .var[Nat] openTab= {0}
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
@@ -201,7 +205,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{sys.try#(sys.manager.iso.close, {m -> c.run m}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
       .return{self.refresh};
     .ask a -> Block#(asked.set(Opts#a), self.render);
-    .back -> Block#(asked.set{}, self.render);
+    .back -> Block#(asked.set{}, logText.set{}, self.render);
     .select path -> Block#
       .do{selected.set path}
       .do{desc.set(Descs.none)}
@@ -209,6 +213,24 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{d.isSome} .do{desc.set(d!)}
       .return{self.render};
     .clear path -> Block#(outs.set(Outs.with(outs.get, path, "")), self.render);
+    .showLog log -> self.read(log).run{
+      .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
+      .info e -> self.refuse(ErrText#e);
+      };
+    mut .read(log: Log): mut base.Action[List[Byte]] -> sys.try#(sys.iso.close, {t -> Block#
+      .openIso u = t
+      .return{Files#u.dataRead.readBytes(log.path)}
+      });
+    mut .tests(p: Proj, logs: List[Log]): Opt[Str] -> Block#[Opt[Str]]
+      .let[Opt[Log]] newest= {LogsOf.newestTests logs}
+      .if{newest.isEmpty} .return{Opts#"no unit tests have run"}
+      .return{self.read(newest!).run{
+        .ok bytes -> Opts#(newest!.name | (base.Try#{TestsText#(LogText#bytes)}.run{ .ok t -> t; .info _ -> "This log does not have the form of a log of unit tests." }));
+        .info e -> Block#[Opt[Str]]
+          .let[List[Log]] again= {LogsOf#(sys, p.path)}
+          .if{(again.flow.map{l -> l.name}.join " ") == (logs.flow.map{l -> l.name}.join " ")} .return{Block#[Opt[Str]].do{self.refuse(ErrText#e)}.return{{}}}
+          .return{self.tests(p, again)};
+        }};
     .closeError -> Block#(refused.set(Strs.tail(refused.get)), self.render);
     .tab i -> openTab.set i;
     mut .selectedProj: Opt[Proj] -> Find#(projs.get, selected.get);
@@ -248,7 +270,10 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{pk.isEmpty} .return{{}}
       .let ms= {self.manifests(name, Strs.pkgs(pk!), 0)}
       .if{ms.isEmpty} .return{{}}
-      .return{Opts#(DescOf#((pk!.getMap.get "state").getMsg, ms!))};
+      .let[List[Log]] logs= {LogsOf#(sys, sel!.path)}
+      .let[Opt[Str]] tests= {self.tests(sel!, logs)}
+      .if{tests.isEmpty} .return{{}}
+      .return{Opts#(DescOf#((pk!.getMap.get "state").getMsg, ms!, logs, tests!))};
     mut .manifests(name: Str, pkgs: List[Str], i: Nat): Opt[List[Info]] -> Block#[Opt[List[Info]]]
       .if{i >= (pkgs.size)} .return{Opts#(Strs.noInfos)}
       .let m= {self.manifest(name, pkgs.get i)}
@@ -289,7 +314,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .output(path: Str, text: Str): Void -> outs.set(Outs.with(outs.get, path, LastPart#(Outs.of(outs.get, path) + text)));
     mut .show: Void -> Block#
       .let out= {Outs.of(outs.get, selected.get)}
-      .if{area.get.isFull.not || {refused.get.isEmpty.not} || {asked.get.isSome} || {out == (shown.get)}} .return{Void}
+      .if{area.get.isFull.not || {out == (shown.get)}} .return{Void}
       .do{Block#(out.startsWith(shown.get) ? { .then -> area.get!.append(out.sub(shown.get.size, out.size)); .else -> area.get!.text out }, Void)}
       .return{shown.set out};
     mut .render: Void -> Block#
@@ -297,6 +322,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let w= {tiles!.clear}
       .let h= {header!.clear}
       .do{NoSections#(tabs!)}
+      .do{area.set(Slots#[mut TextArea])}
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
         .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
@@ -304,12 +330,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .label{:: .text(asked.get!.caption)}
         .button{:: .text "Yes" .action{self.send(asked.get!.cmd)}}
         .button{:: .text "No" .action{self.back}}.pack, Void)}
+      .if{logText.get.isSome} .return{Block#(t
+        .button{:: .text "Close" .action{self.back}}
+        .textArea{:: .text(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
       .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
       .let sel= {self.selectedProj}
       .do{Block#(Tiles#(w, self, projs.get, pictures.get, sel, 0), Void)}
       .if{sel.isEmpty} .return{Void}
       .do{Block#(MainButton#(h.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
-      .do{area.set(Slots#[mut TextArea])}
       .do{shown.set(Outs.of(outs.get, selected.get))}
       .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, shown.get, area.get).expand(openTab.get), Void)};
     }}
@@ -325,6 +353,8 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
     .center.textArea{:: .fill .text out .editable(False) .save area}
     .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
     }
+  .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
+  .section.label{:: .text "Logs"}.and.pane{a -> LogRows#(a .fill .maxPerLine 1 .centered(False) .stackScroll(True), g, d.logs, 0)}
   .section.label{:: .text "Attenuators"}.and.pane{a -> AttenuatorRows#(a .fill .maxPerLine 1 .centered(False), g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")), 0)}
   .section.label{:: .text "Data"}.and.pane{a -> DataRows#(a .fill .maxPerLine 1 .centered(False), g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts")), 0)}
   .section.label{:: .text "Project"}.and.pane{:: .fill .maxPerLine 1 .centered(False)
@@ -406,6 +436,17 @@ MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask], i: Nat): mut Menu -> B
   .return{MenuItems#(mm.item{:: .text(items.get(i).caption) .action{g.send(items.get(i).cmd)}}, g, items, i + 1)}
   }
 
+TestsTab:{ #(b: mut base.Border, lines: List[Str]): mut base.Border -> b
+  .north.pane{:: .fill .centered(False) .label{:: .text(lines.get 0)}}
+  .center.border{:: .fill
+    .north.pane{:: .fill .centered(False) .label{:: .text(lines.opt 1 .orValue "")}}
+    .center.textArea{:: .fill .text(lines.size <= 2 ? { .then -> ""; .else -> lines.subList 2 .flow.join("" |) }) .editable(False)}
+    }
+  }
+LogRows:{ #(a: mut Pane, g: mut Gui, logs: List[Log], i: Nat): mut Pane -> Block#[mut Pane]
+  .if{i >= (logs.size)} .return{a}
+  .return{LogRows#(a.pane{:: .centered(False).label{:: .text(logs.get(i).name)}.button{:: .text "Show" .action{g.showLog(logs.get i)}}.pack}, g, logs, i + 1)}
+  }
 AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str], i: Nat): mut Pane -> Block#[mut Pane]
   .if{i >= (mains.size)} .return{a}
   .let main= {mains.get i}
