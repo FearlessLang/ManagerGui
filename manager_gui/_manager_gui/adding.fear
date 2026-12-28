@@ -14,6 +14,13 @@ Place:{
     .let all= {this.visible(s, folder)}
     .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
     .return{{}};
+  .exists(s: mut System, path: FsPath): Bool -> s.try#(s.iso.close, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.info path}
+    }).run{ .ok _ -> True; .info _ -> False };
+  .put(s: mut System, folder: FsPath, file: Str, content: List[Byte]): Void -> Block#
+    .if{this.exists(s, folder).not} .do{Files#s.dataEdit.makeFolder folder}
+    .return{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, file), content)};
   }
 
 NameOk:{ #(name: Str): Bool ->
@@ -32,3 +39,22 @@ NewProject:{ #(projs: List[Proj]): Fill -> {
     .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, name + ".fearless"), {})}
     .return{s.manager.register folder};
   }}
+
+ImportZip:{ #(projs: List[Proj], sel: Opt[Proj]): Fill -> {
+  .caption -> "The URL of the zip, as the page of the demos gives it. A library goes in the selected project:";
+  .doing -> "Downloading ";
+  .run(s, url) -> Block#
+    .let[Str] file= {url.sub(url.lastIndexOf "/" .match{ .some i -> i + 1; .empty -> 0 }, url.size)}
+    .let[Str] name= {file.endsWith ".zip" ? { .then -> file.sub(0, file.size - 4); .else -> "" }}
+    .if{(url.startsWith "https://" && {NameOk#name} && {name.endsWith "_app" || {name.endsWith "_lib"}}).not} .error{(url.escape) + " is not the URL of a zip that can be added:" | `the URL starts with "https://" and ends with "_app.zip" for a fearless project, as "lights_out_app.zip", or with "_lib.zip" for a library, as "text_kit_lib.zip".`}
+    .if{name.endsWith "_lib" && {sel.isEmpty}} .error{file + " is a library: select first the fearless project that will use that library."}
+    .if{name.endsWith "_lib" && {Place.zip(s, sel!.path).isSome}} .error{file + " is a library, and the fearless project " + (sel!.name) + " is in a zip:" | "a library can not be added to a fearless project that is in a zip."}
+    .let content= {s.download.downloadBytes(base.Urls#url, 100_000_000)}
+    .return{name.endsWith "_app" ? { .then -> ImportApp#(s, Place.parent(Place.gui projs), name, file, content); .else -> Place.put(s, PicturesOf.inside(sel!.path, "lib"), file, content) }};
+  }}
+ImportApp:{ #(s: mut System, place: Str, name: Str, file: Str, content: List[Byte]): Void -> Block#
+  .let folder= {PicturesOf.inside(place, name)}
+  .if{Place.exists(s, folder) && {(Place.visible(s, folder.str).flow.map{f -> LogText.fileName f}.join "/") != file}} .error{"The folder" | (folder.str) | "already exists, and holds more than the file " + file + "."}
+  .do{Place.put(s, folder, file, content)}
+  .return{s.manager.register folder}
+  }

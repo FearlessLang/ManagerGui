@@ -363,6 +363,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{Block#(t
         .button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}
         .button{:: .text "Fearless demos" .action{self.do{s -> s.nonPortable.desk.openPage(base.Urls#"https://marcoservetto.github.io/fearless_demos/")}}}
+        .button{:: .text "Add from the web" .action{self.fill(ImportZip#(all, self.selectedProj))}}
         .button{:: .text "Add from this computer" .action{self.do{s -> s.nonPortable.desk.pick(Lists#"zip").match{ .some p -> s.manager.register p; .empty -> Void }}}}
         .button{:: .text "New project" .action{self.fill(NewProject#(all))}}
         .pack, Void)}
