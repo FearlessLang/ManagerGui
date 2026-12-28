@@ -65,10 +65,14 @@ Projs:{ #(path: Str, name: Str, kind: Str, busy: Bool, info: Info): Proj -> { .p
 Named:{ .name: Str; .path: Str; .busy: Bool; }
 Nameds:{ #(name: Str, path: Str, busy: Bool): Named -> { .name -> name; .path -> path; .busy -> busy; } }
 
-Desc:{ .state: Str; .mains: List[Str]; .attenuators: List[Str]; .dataTypes: List[Str]; .logs: List[Log]; .tests: Str; }
+Desc:{ .state: Str; .manifests: List[Info]; .logs: List[Log]; .tests: Str;
+  .mains: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list);
+  .attenuators: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.of(m.softMap.get "attenuators")}.list);
+  .dataTypes: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.of(m.softMap.get "dataRead") ++ (Strs.of(m.softMap.get "dataEdit"))}.list);
+  }
 Descs:{
-  #(state: Str, mains: List[Str], attenuators: List[Str], dataTypes: List[Str], logs: List[Log], tests: Str): Desc -> { .state -> state; .mains -> mains; .attenuators -> attenuators; .dataTypes -> dataTypes; .logs -> logs; .tests -> tests; };
-  .none: Desc -> this#("unknown", {}, {}, {}, {}, "");
+  #(state: Str, manifests: List[Info], logs: List[Log], tests: Str): Desc -> { .state -> state; .manifests -> manifests; .logs -> logs; .tests -> tests; };
+  .none: Desc -> this#("unknown", {}, {}, "");
   }
 StateText:{ #(state: Str): Str -> Block#[Str]
   .if{state == "upToDate"} .return{"up to date"}
@@ -120,11 +124,6 @@ Strs:{
   .add(l: List[Str], s: Str): List[Str] -> l ++ (Lists#s);
   .tail(l: List[Str]): List[Str] -> l.without 0;
   .keys(i: Info): List[Str] -> i.softMap.keys.list;
-  .one(s: Str): List[Str] -> Lists#s;
-  .oneInfo(i: Info): List[Info] -> Lists#i;
-  .pkgs(pk: Info): List[Str] -> this.one "base" ++ (this.of(pk.softMap.get "upToDate"));
-  .cons(i: Info, l: List[Info]): List[Info] -> this.oneInfo i ++ l;
-  .noInfos: List[Info] -> {};
   }
 Find:{ #(projs: List[Proj], path: Str): Opt[Proj] -> projs.flow.filter{p -> p.path == path}.getOpt }
 NamedOf:{
@@ -135,14 +134,11 @@ ProjsOf:{
   #(meta: Info, named: List[Named]): List[Proj] -> meta.softList.flow.flatMap{p -> this.named(p, named)}.sort{p -> p.caption}.list;
   .named(p: Info, named: List[Named]): List[Proj] -> named.flow.filter{n -> n.path == ((p.getMap.get "path").getMsg)}.map{n -> Projs#(n.path, n.name, (p.getMap.get "kind").getMsg, n.busy, p)}.list;
   }
-DescOf:{
-  #(state: Str, ms: List[Info], logs: List[Log], tests: Str): Desc -> Descs#(state,
-    Strs.sorted(ms.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list),
-    Strs.sorted(ms.flow.flatMap{m -> Strs.of(m.softMap.get "attenuators")}.list),
-    Strs.sorted(ms.flow.flatMap{m -> this.data m}.list),
-    logs,
-    tests);
-  .data(m: Info): List[Str] -> Strs.of(m.softMap.get "dataRead") ++ (Strs.of(m.softMap.get "dataEdit"));
+Packages:{ #(m: mut CapManager, name: Str, baseManifest: Opt[Info]): Info -> Block#
+  .let[Info] packages= {m.packages name}
+  .let[Info] base= {baseManifest.orLazy{Manifest#(m.packageInfo(name, "base"))}}
+  .let[List[Info]] others= {Strs.of(packages.softMap.get "upToDate").flow.map(m.iso, {n, pkg -> Manifest#(n.packageInfo(name, pkg))}).list}
+  .return{(others <+ base <+ packages).info{::}}
   }
 Manifest:{ #(pkg: Info): Info -> Infos.fromStr((pkg.getMap.get "manifest").getMsg) }
 
@@ -224,12 +220,10 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .tab i -> openTab.set i;
     mut .selectedProj: Opt[Proj] -> Find#(projs.get, selected.get);
     mut .refresh: Void -> Block#
-      .let meta= {self.query{m -> m.metadata}}
-      .if{meta.isEmpty} .return{Void}
-      .let names= {self.query{m -> m.names}}
-      .if{names.isEmpty} .return{Void}
-      .let[List[Named]] named= {NamedOf#(names!)}
-      .let[List[Proj]] next= {ProjsOf#(meta!, named)}
+      .let got= {self.query{m -> Infos.list(m.metadata, m.names)}}
+      .if{got.isEmpty} .return{Void}
+      .let[List[Named]] named= {NamedOf#(got!.getList.get 1)}
+      .let[List[Proj]] next= {ProjsOf#(got!.getList.get 0, named)}
       .let d= {self.describe(Find#(next, selected.get))}
       .if{d.isEmpty} .return{Void}
       .do{projs.set next}
@@ -248,28 +242,15 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .describe(sel: Opt[Proj]): Opt[Desc] -> Block#[Opt[Desc]]
       .if{sel.isEmpty} .return{Opts#(Descs.none)}
       .let name= {sel!.name}
-      .let pk= {self.query{m -> m.packages name}}
-      .if{pk.isEmpty} .return{{}}
-      .let ms= {self.manifests(name, Strs.pkgs(pk!), 0)}
-      .if{ms.isEmpty} .return{{}}
+      .let[Opt[Info]] base= {baseManifest.get}
+      .let got= {self.query{m -> Packages#(m, name, base)}}
+      .if{got.isEmpty} .return{{}}
+      .let[List[Info]] is= {got!.getList}
+      .do{baseManifest.set(Opts#(is.get 1))}
       .let[List[Log]] logs= {LogsOf#(sys, sel!.path)}
       .let[Opt[Str]] tests= {self.tests(sel!, logs)}
       .if{tests.isEmpty} .return{{}}
-      .return{Opts#(DescOf#((pk!.getMap.get "state").getMsg, ms!, logs, tests!))};
-    mut .manifests(name: Str, pkgs: List[Str], i: Nat): Opt[List[Info]] -> Block#[Opt[List[Info]]]
-      .if{i >= (pkgs.size)} .return{Opts#(Strs.noInfos)}
-      .let m= {self.manifest(name, pkgs.get i)}
-      .if{m.isEmpty} .return{{}}
-      .let rest= {self.manifests(name, pkgs, i + 1)}
-      .if{rest.isEmpty} .return{{}}
-      .return{Opts#(Strs.cons(m!, rest!))};
-    mut .manifest(name: Str, pkg: Str): Opt[Info] -> Block#[Opt[Info]]
-      .if{(pkg == "base") && {baseManifest.get.isSome}} .return{baseManifest.get}
-      .let info= {self.query{m -> m.packageInfo(name, pkg)}}
-      .if{info.isEmpty} .return{{}}
-      .let[Opt[Info]] res= {Opts#(Manifest#(info!))}
-      .if{pkg == "base"} .do{baseManifest.set res}
-      .return{res};
+      .return{Opts#(Descs#((is.get 0 .getMap.get "state").getMsg, is.without 0, logs, tests!))};
     .tick -> Block#
       .var[Bool] news= {self.changed}
       .do{Block#(followers.removeIf{f -> self.arrived(f, 60, news)}, Void)}
