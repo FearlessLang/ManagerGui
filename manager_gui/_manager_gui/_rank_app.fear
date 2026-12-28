@@ -204,7 +204,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{desc.set(d!)}
       .return{self.project};
     mut .mark: Void -> Block#(marks.removeIf{m -> Block#(m#(selected.get), False)}, Void);
-    .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), self.render);
+    .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), area.set(Slots#[mut UTextArea]), self.render);
     .showLog log -> self.read(log).run{
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
       .info e -> self.refuse(ErrText#e);
@@ -285,7 +285,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .render: Void -> Block#
       .let t= {top!.clear}
       .let w= {tiles!.clear}
-      .do{self.noProject}
+      .if{refused.get.isEmpty.not || {asked.get.isSome || {logText.get.isSome}}} .do{self.noProject 0}
       .if{refused.get.isEmpty.not} .return{Block#(t
         .button{:: .text "Close" .action{self.closeError}}
         .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack, Void)}
@@ -299,27 +299,33 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{Block#(t.button{:: .text "Quit Fearless" .action{self.ask(Asks#("Quit Fearless? Every running main ends.", {m -> m.quit}))}}.pack, Void)}
       .do{Block#(marks.clear, Tiles#(w, self, projs.get, pictures.get, marks, 0), self.mark)}
       .return{self.project};
-    mut .noProject: Void -> Block#(header!.clear, NoSections#(tabs!), area.set(Slots#[mut UTextArea]));
+    mut .noProject(keep: Nat): Void -> Block#
+      .do{Block#(header!.clear, NoSections#(tabs!, keep))}
+      .if{keep == 0} .do{area.set(Slots#[mut UTextArea])}
+      .return{Void};
     mut .project: Void -> Block#
-      .do{self.noProject}
       .let sel= {self.selectedProj}
+      .let[Nat] keep= {sel.isSome && {area.get.isFull && {shown.get.path == (selected.get)}} ? { .then -> 1; .else -> 0 }}
+      .do{self.noProject keep}
       .if{sel.isEmpty} .return{Void}
       .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get).width 300, Void)}
-      .do{shown.set(Outs.of(outs.get, selected.get))}
-      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.text(shown.get.parts), area.get).expand(openTab.get), Void)};
+      .if{keep == 0} .do{Block#(shown.set(Outs.of(outs.get, selected.get)), OutputTab#(tabs!, self, sel!, Outs.text(shown.get.parts), area.get), Void)}
+      .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get).expand(openTab.get), Void)};
     }}
   }
 
-NoSections:{ #(s: mut Sections): Void -> Block#
-  .if{s.size == 0} .return{Void}
-  .do{Block#(s.remove 0, Void)}
-  .return{this#s}
+NoSections:{ #(s: mut Sections, keep: Nat): Void -> Block#
+  .if{s.size <= keep} .return{Void}
+  .do{Block#(s.remove keep, Void)}
+  .return{this#(s, keep)}
   }
-Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: UStr, area: mut Slot[mut UTextArea]): mut Sections -> s
+OutputTab:{ #(s: mut Sections, g: mut Gui, p: Proj, out: UStr, area: mut Slot[mut UTextArea]): mut Sections -> s
   .section.label{:: .text "Output"}.and.border{:: .fill
     .center.uTextArea{:: .fill .uText out .editable(False) .save area}
     .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
     }
+  }
+Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc): mut Sections -> s
   .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
   .section.label{:: .text "Logs"}.and.pane{a -> Rows#(LogRows#(a, g, d.logs))}
   .section.label{:: .text "Attenuators"}.and.pane{a -> Rows#(AttenuatorRows#(a, g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators"))))}
