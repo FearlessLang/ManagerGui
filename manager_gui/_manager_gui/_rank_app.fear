@@ -44,9 +44,9 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
     .content.border{::
       .background(Color.ghostWhite)
       .north.pane{:: .fill .centered(False) .save top}
-      .west.pane{:: .fill .maxPerLine 1 .centered(False) .width 300 .stackScroll(True) .save tiles}
+      .west.pane{:: .fill .maxPerLine 1 .centered(False) .stackScroll(True) .lineScroll(True) .save tiles}
       .center.border{:: .fill
-        .north.pane{:: .fill .centered(False) .save header}
+        .north.pane{:: .fill .minPerLine 2 .centered(False) .lineScroll(True) .save header}
         .center.sections{:: .fill .tabs(True) .onTitleClick{ss, i -> Block#(g.tab i, ss.expand i, Void)} .save tabs}
         }
       }, g.started)}}
@@ -304,7 +304,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{self.noProject}
       .let sel= {self.selectedProj}
       .if{sel.isEmpty} .return{Void}
-      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get), Void)}
+      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get).width 300, Void)}
       .do{shown.set(Outs.of(outs.get, selected.get))}
       .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get, Outs.text(shown.get.parts), area.get).expand(openTab.get), Void)};
     }}
@@ -321,10 +321,10 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
     .south.pane{:: .fill .centered(False) .button{:: .text "Clear" .action{g.clear(p.path)}}}
     }
   .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
-  .section.label{:: .text "Logs"}.and.pane{a -> LogRows#(a .fill .maxPerLine 1 .centered(False) .stackScroll(True), g, d.logs)}
-  .section.label{:: .text "Attenuators"}.and.pane{a -> AttenuatorRows#(a .fill .maxPerLine 1 .centered(False), g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")))}
-  .section.label{:: .text "Data"}.and.pane{a -> DataRows#(a .fill .maxPerLine 1 .centered(False), g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts")))}
-  .section.label{:: .text "Project"}.and.pane{:: .fill .maxPerLine 1 .centered(False)
+  .section.label{:: .text "Logs"}.and.pane{a -> Rows#(LogRows#(a, g, d.logs))}
+  .section.label{:: .text "Attenuators"}.and.pane{a -> Rows#(AttenuatorRows#(a, g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators"))))}
+  .section.label{:: .text "Data"}.and.pane{a -> Rows#(DataRows#(a, g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts"))))}
+  .section.label{:: .text "Project"}.and.pane{a -> Rows#(a
     .pane{:: .centered(False) .label{:: .text(p.path)}
       .button{:: .text "Forget" .action{g.ask(Asks#("Forget this fearless project? This window has no way to register a fearless project.", {m -> m.forget(p.name)}))}}
       .button{:: .text "Delete cache" .action{g.send{m -> m.deleteCache(p.name)}}}
@@ -333,9 +333,9 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc, out: 
       .button{:: .text "idle" .action{g.send{m -> m.kindIdle(p.name)}}}
       .button{:: .text "code" .action{g.send{m -> m.kindCode(p.name)}}}
       .button{:: .text "data" .action{g.send{m -> m.kindData(p.name)}}}
-      .pack}
-    }
+      .pack})}
   }
+Rows:{ #(a: mut Pane): mut Pane -> a.fill.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True).width 300 .height 100 }
 
 Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
   .ok w -> w.wholeFsAccess.insteadOf;
@@ -377,7 +377,7 @@ PicturesOf:{
 
 Mark:{ mut #(selected: Str): Void }
 Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]], marks: mut base.EList[mut Mark], i: Nat): mut Pane -> Block#[mut Pane]
-  .if{i >= (projs.size)} .return{w}
+  .if{i >= (projs.size)} .return{w.width 300}
   .let p= {projs.get i}
   .let picture= {pictures.get i}
   .return{Tiles#(picture.isEmpty ? {
