@@ -241,10 +241,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{names.isEmpty} .return{Void}
       .let[List[Named]] named= {NamedOf#(names!)}
       .let[List[Proj]] next= {ProjsOf#(meta!, named)}
+      .let[List[Opt[Image]]] images= {PicturesOf#(sys.iso, next)}
       .let d= {self.describe(Find#(next, selected.get))}
       .if{d.isEmpty} .return{Void}
       .do{projs.set next}
-      .do{pictures.set(PicturesOf#(sys.iso, next))}
+      .do{pictures.set images}
       .do{desc.set(d!)}
       .do{self.unfollow(named, 0)}
       .if{self.follow(named, 0)} .return{self.refresh}
@@ -377,23 +378,25 @@ Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortabl
     .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
     };
   }}
-IconsOf:{ #(s: mut System): Str -> s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(gui, "../../" + (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
   .ok _ -> "programs/app";
   .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
-  } + "/stdLib/base/icons"}
+  }) + "/stdLib/" + path)}
 PicturesOf:{
-  #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> this.all(s, ps, ps.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.list);
-  .all(s: iso base.ToIso[System], ps: List[Proj], gui: List[Str]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p, gui)}).list;
-  .of(s: mut System, p: Proj, gui: List[Str]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
+  #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p, ps)}).list;
+  .of(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t
-    .let path= {this.inside(p.path, p.name + ".fearless")}
-    .let bytes= {Files#u.dataRead.readBytes path}
-    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, this.inside(gui.get 0, "../../" + (IconsOf#u))); }}
+    .let[Str] file= {p.name + ".fearless"}
+    .let[Opt[FsPath]] zip= {Place.zip(u, p.path)}
+    .let[FsPath] path= {zip.orValue(this.inside(p.path, file))}
+    .let[Str] entry= {zip.isSome ? { .then -> file; .else -> "" }}
+    .let bytes= {Files#u.dataRead.readBytes(path, "", entry)}
+    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, entry, StdLib#(u, Place.gui ps, "base/icons")); }}
     }).run{ .ok i -> Opts#i; .info _ -> {}; };
-  .random(s: mut System, path: FsPath, icons: FsPath): Image -> Block#[Image]
+  .random(s: mut System, path: FsPath, entry: Str, icons: FsPath): Image -> Block#[Image]
     .let all= {Files#s.dataRead.list(icons).flow.map(s.iso, {t, f -> this.icons(t, f)}).list.flow.flatMap{l -> l}.list}
     .let bytes= {Files#s.dataRead.readBytes(all.get(s.randomSeed.getRem(all.size)))}
-    .do{Files#s.dataEdit.writeBytes(path, bytes)}
+    .do{Files#s.dataEdit.writeBytes(path, "", entry, bytes)}
     .return{this.image(this.text bytes)};
   .icons(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t

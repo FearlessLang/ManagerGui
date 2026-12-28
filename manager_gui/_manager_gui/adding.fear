@@ -1,0 +1,8 @@
+Place:{
+  .gui(projs: List[Proj]): Str -> projs.flow.filter{p -> p.name == "manager_gui"}.map{p -> p.path}.first!;
+  .visible(s: mut System, folder: Str): List[FsPath] -> Files#s.dataRead.list(FsPaths.fromStr folder).flow.filter{f -> LogText.fileName f .startsWith "." .not}.list;
+  .zip(s: mut System, folder: Str): Opt[FsPath] -> Block#[Opt[FsPath]]
+    .let all= {this.visible(s, folder)}
+    .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
+    .return{{}};
+  }
