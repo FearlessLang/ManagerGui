@@ -1,0 +1,62 @@
+Log:{ read .name: Str; .path: FsPath; }
+Logs:{ #(name: Str, path: FsPath): Log -> { .name -> name; .path -> path; } }
+LogsOf:{
+  #(s: mut System, project: Str): List[Log] -> Block#
+    .let[List[FsPath]] top= {this.paths(s, PicturesOf.inside(project, ".out/logs"))}
+    .let[List[Log]] all= {top.flow.map(s.iso, {t, p -> this.of(t, p)}).list.flow.flatMap{l -> l}.list}
+    .return{all.flow.sort{l -> l.name}.list.reverse};
+  .of(s: mut System, p: FsPath): List[Log] -> LogText.fileName p .endsWith ".log" ? {
+    .then -> Lists#(Logs#(LogText.fileName p, p));
+    .else -> this.paths(s, p).flow.filter{q -> LogText.fileName q .endsWith ".log"}.map{q -> Logs#(LogText.fileName p + "/" + (LogText.fileName q), q)}.list;
+    };
+  .paths(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.close, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.list folder}
+    }).run{ .ok l -> l; .info _ -> {}; };
+  .newestTests(logs: List[Log]): Opt[Log] -> logs.flow.filter{l -> l.name == "_base/unit_test_log.log" || {l.name.startsWith "_base/unit_test_log$" && {l.name.endsWith ".log"}}}.first;
+  }
+LogText:{
+  #(bytes: List[Byte]): Str -> this.of(bytes, base.StrCleaners.softText);
+  .last(bytes: List[Byte]): Str -> LastPart#(this#(bytes.size <= 400000 ? { .then -> bytes; .else -> bytes.subList(bytes.size - 400000) }));
+  .fileName(p: FsPath): Str -> Block#
+    .let[Bool] unix= {p.bytes.get 0 == (47.getByte)}
+    .let[Str] text= {unix ? { .then -> this#(p.bytes); .else -> this.of(p.bytes, base.StrCleaners.utf16LeOrElse{{_, _, _, _ -> "?"}}) }}
+    .return{text.sub((text.lastIndexOf(unix ? { .then -> "/"; .else -> "\" }))! + 1, text.size)};
+  .of(bytes: List[Byte], cleaner: base.F[Str, mut base.StrCleaner]): Str -> Block#
+    .let c= {cleaner#""}
+    .let parts= {base.ELists#[Str]}
+    .do{bytes.flow.for(parts, {ps, b -> ps.add(c.nextByte b).void})}
+    .do{parts.add(c.end).void}
+    .return{parts.seqFlow.join ""};
+  }
+
+UnitTest:{ .name: Str; .text: Str; }
+UnitTests:{ #(name: Str, text: Str): UnitTest -> { .name -> name; .text -> text; } }
+TestsText:{
+  #(log: Str): Str -> Block#
+    .let[List[Str]] parts= {log.split "<testcase "}
+    .let[List[Str]] plans= {parts.get 0 .split("" |)}
+    .let[List[UnitTest]] run= {this.planned(plans, "PLAN RUN ")}
+    .let[List[UnitTest]] disabled= {this.planned(plans, "PLAN DISABLED ")}
+    .let[List[Str]] results= {parts.without 0 .flow.filter{t -> t.contains "</testcase>"}.list}
+    .let[List[UnitTest]] failed= {results.flow.filter{t -> t.contains "<failure>"}.map{t -> UnitTests#(this.attribute(t, "name"), this.where t + (this.failure t))}.list}
+    .let[List[UnitTest]] missing= {this.missing(run, results)}
+    .return{"" + (results.size - (failed.size)) + " passed, " + (failed.size) + " failed, " + (missing.size) + " with no result, " + (disabled.size) + " disabled"
+      + (this.lines("failed ", failed)) + (this.lines("no result ", missing)) + (this.lines("disabled ", disabled))};
+  .lines(head: Str, ts: List[UnitTest]): Str -> ts.flow.map{t -> "" | head + (t.name) + (t.text)}.join "";
+  .planned(plans: List[Str], kind: Str): List[UnitTest] -> plans.flow.filter{l -> l.startsWith kind}.map{l -> this.plan(l.split " ")}.list;
+  .plan(words: List[Str]): UnitTest -> UnitTests#(words.get 3 + " at line: " + (words.getLast), " in " + (words.get 2));
+  .missing(run: List[UnitTest], results: List[Str]): List[UnitTest] -> Block#[List[UnitTest]]
+    .let[Nat] n= {results.size}
+    .if{n == 0} .return{run}
+    .if{n <= (run.size) && {this.attribute(results.get(n - 1), "name") == (run.get(n - 1).name)}} .return{run.subList n}
+    .return{run};
+  .where(t: Str): Str -> " in " + (this.attribute(t, "file"));
+  .attribute(t: Str, key: Str): Str -> this.unescape(this.between(t, " " + key + `="`, `"`));
+  .failure(t: Str): Str -> "" | (this.unescape(this.after(this.after(this.between(t, "<failure>" |, "" | "</failure>"), "</expected>" |), "</actual>" |)));
+  .between(t: Str, start: Str, end: Str): Str -> Block#
+    .let[Str] rest= {this.after(t, start)}
+    .return{rest.sub(0, rest.indexOf(end)!)};
+  .after(t: Str, start: Str): Str -> t.indexOf start .match{ .some i -> t.sub(i + (start.size), t.size); .empty -> t };
+  .unescape(t: Str): Str -> t.replaceSimultaneous(Lists#("&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`));
+  }
