@@ -458,7 +458,10 @@ PicturesOf:{
   .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
   .inside(folder: Str, path: Str): FsPath -> Block#[FsPath]
     .let bytes= {FsPaths.fromStr(folder).bytes}
-    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> ("/" + path).u.utf8; .else -> ("\" + (path.replaceSimultaneous(Lists#("/", "\")))).u.utf16Le }))};
+    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> ("/" + path).u.utf8; .else -> ("\" + (this.onWindows path)).u.utf16Le }))};
+  .onWindows(path: Str): Str -> Block#[Str]
+    .let[Nat] zip= {path.indexOf "//" .orValue(path.size)}
+    .return{path.sub(0, zip).replaceSimultaneous(Lists#("/", "\")) + (path.sub(zip, path.size))};
   .inZip(zip: FsPath, path: Str): FsPath -> FsPaths.fromBytes(zip.bytes ++ (zip.bytes.get 0 == (47.getByte) ? { .then -> ("//" + path).u.utf8; .else -> ("//" + path).u.utf16Le }));
   .text(bytes: List[Byte]): UStr -> Block#[UStr]
     .let c= {base.UStrCleaners.utf8#("".u)}
