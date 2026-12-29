@@ -181,6 +181,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[mut Slot[mut CapChangesCursor]] changes= {Slots#[mut CapChangesCursor]}
   .var[Opt[Info]] baseManifest= {{}}
   .let followers= {base.ELists#[mut Follower]}
+  .let inputs= {sys.inputCursor}
   .let marks= {base.ELists#[mut Mark]}
   .var[mut Slot[mut UTextArea]] area= {Slots#[mut UTextArea]}
   .var[Out] shown= {Outs#("", {}, 0)}
@@ -303,10 +304,19 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         }).run{ .ok l -> Opts#l; .info e -> Block#[Opt[List[Claim]]].do{self.refuse(ErrText#e)}.return{{}}; }};
     .tick -> Block#
       .do{self.work}
+      .do{self.input}
       .var[Bool] news= {self.changed}
       .do{Block#(followers.removeIf{f -> self.arrived(f, 60, news)}, Void)}
       .if{news.get} .do{self.refresh}
       .return{self.show};
+    mut .input: Void -> Block#
+      .let i= {inputs#}
+      .if{i.isEmpty} .return{Void}
+      .do{inputs.next}
+      .let[FsPath] path= {i!.path}
+      .if{IsShortcut#(LogText.fileName path)} .return{self.input}
+      .do{sys.try#(sys.manager.iso.close, {m -> m.register path}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
+      .return{self.input};
     mut .changed: Bool -> changes.get.isFull && {Changed#(changes.get!).run{
       .ok b -> b;
       .info _ -> Block#(self.listen, True);
@@ -458,6 +468,7 @@ PicturesOf:{
     .return{parts.seqFlow.join("".u)};
   }
 
+IsShortcut:{ #(file: Str): Bool -> file.lastIndexOf ".fapp" .match{ .some i -> i + 5 < (file.size) && {NameOk.all(file.sub(i + 5, file.size), "0123456789")}; .empty -> False } }
 Mark:{ mut #(selected: Str): Void }
 Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Image]], marks: mut base.EList[mut Mark], i: Nat): mut Pane -> Block#[mut Pane]
   .if{i >= (projs.size)} .return{w.width 300}
