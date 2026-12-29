@@ -14,7 +14,7 @@ Place:{
     .let all= {this.visible(s, folder)}
     .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
     .return{{}};
-  .exists(s: mut System, path: FsPath): Bool -> s.try#(s.iso.close, {t -> Block#
+  .exists(s: mut System, path: FsPath): Bool -> s.try#(s.iso.self, {t -> Block#
     .openIso u = t
     .return{Files#u.dataRead.info path}
     }).run{ .ok _ -> True; .info _ -> False };
