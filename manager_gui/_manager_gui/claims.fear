@@ -1,0 +1,29 @@
+Claim:{ .main: Str; .extension: Str; .image: Opt[Image]; }
+ClaimsOf:{
+  #(s: mut System, p: Proj, ps: List[Proj], manifests: List[Info]): List[Claim] -> manifests.flow
+    .flatMap{m -> (m.softMap.get "mains").softMap.flow{main, claims -> claims.softList.flow.flatMap{l -> l.softList}.map{c -> Strs.add(Strs.of c, main)}.list}.flatMap{l -> l}.list}
+    .filter{c -> c.get 5 .isEmpty.not}
+    .map(s.iso, {t, c -> this.of(t, p, ps, c)}).list;
+  .of(s: mut System, p: Proj, ps: List[Proj], c: List[Str]): Claim -> Block#
+    .let[Str] disk= {c.get 1}
+    .let[Str] entry= {c.get 3}
+    .let[FsPath] path= {c.get 0 .startsWith "base." ? {
+      .then -> StdLib#(s, Place.gui ps, "base/" + disk);
+      .else -> disk.isEmpty ? { .then -> Place.zip(s, p.path)!; .else -> PicturesOf.inside(p.path, disk) };
+      }}
+    .let bytes= {Files#s.dataRead.readBytes(path, c.get 2, entry)}
+    .let[Bool] svg= {entry.isEmpty ? { .then -> disk; .else -> entry }.endsWith ".svg"}
+    .let[Opt[Image]] image= {base.Try#[Image]{svg ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}.run{ .ok i -> Opts#i; .info _ -> {} }}
+    .return{{ .main -> c.get 6; .extension -> c.get 5; .image -> image }};
+  }
+ClaimRows:{ #(a: mut Pane, d: Desc): mut Pane -> Block#(
+  d.mains.flow.filter{main -> d.claims.flow.any{c -> c.main == main}}.for{main -> Block#(a.pane{r -> Block#[mut Pane]
+    .do{Block#(r.centered(False).label{:: .text(main + ":")}, Void)}
+    .do{d.claims.flow.filter{c -> c.main == main}.for{c -> Block#(r.pane{i -> Block#[mut Pane]
+      .do{Block#(i.maxPerLine 1, Void)}
+      .if{c.image.isSome} .do{Block#(i.picture{:: .image(c.image!) .width 48 .height 48}, Void)}
+      .return{i.label{:: .text("." + (c.extension))}.pack}
+      }, Void)}}
+    .return{r.pack}
+    }, Void)},
+  a)}
