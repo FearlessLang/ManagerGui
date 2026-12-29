@@ -113,16 +113,14 @@ Line:{ #(e: FollowEvent): UStr -> e.match{
   .terminated -> ("[ended]" |).u;
   }}
 IsOutput:{ #(e: FollowEvent): Bool -> e.match{ .compile -> False; .run _ -> False; .output _ -> True; .compileError -> False; .terminated -> False; } }
-Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
-  .let e= {c#}
+Step:{ #(c: mut CapFollowCursor): mut base.Action[Opt[FollowEvent]] -> c.tryGet.map{e -> Block#
   .if{e.isSome} .do{c.next}
   .return{e}
-  }
-Changed:{ #(c: mut CapChangesCursor): Bool -> Block#
-  .let e= {c#}
+  }}
+Changed:{ #(c: mut CapChangesCursor): mut base.Action[Bool] -> c.tryGet.map{e -> Block#
   .if{e.isSome} .do{c.next}
   .return{e.isSome}
-  }
+  }}
 Strs:{
   .of(i: Info): List[Str] -> i.softList.flow.map{e -> e.softMsg}.list;
   .sorted(l: List[Str]): List[Str] -> l.flow.sort{s -> s}.list;
@@ -191,7 +189,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .closed -> Block#
       .if{changes.get.isFull} .do{changes.get!.stop}
       .return{self.unfollow{}};
-    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes.iso.close}).run{
+    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes}).run{
       .ok c -> Block#(changes.set(Slots#[mut CapChangesCursor]), changes.get.accept c);
       .info e -> self.refuse(ErrText#e);
       };
@@ -278,7 +276,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{followers.size > before} .return{self.refresh}
       .if{self.inDialog} .return{Void}
       .return{self.render};
-    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name)}).run{
       .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
       .info e -> self.refuse(ErrText#e);
       };
@@ -309,11 +307,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{Block#(followers.removeIf{f -> self.arrived(f, 60, news)}, Void)}
       .if{news.get} .do{self.refresh}
       .return{self.show};
-    mut .changed: Bool -> changes.get.isFull && {sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
+    mut .changed: Bool -> changes.get.isFull && {Changed#(changes.get!).run{
       .ok b -> b;
       .info _ -> Block#(self.listen, True);
       }};
-    mut .arrived(f: mut Follower, events: Nat, news: mut base.Var[Bool]): Bool -> events > 0 && {sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
+    mut .arrived(f: mut Follower, events: Nat, news: mut base.Var[Bool]): Bool -> events > 0 && {Step#(f.cursor).run{
       .ok e -> e.match{
         .empty -> False;
         .some ev -> Block#(self.output(f.path, Line#ev), IsOutput#ev ? { .then -> Void; .else -> news.set True }, self.arrived(f, events - 1, news));
