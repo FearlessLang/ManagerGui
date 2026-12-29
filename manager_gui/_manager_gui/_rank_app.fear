@@ -101,8 +101,8 @@ Outs:{
   .text(parts: List[UStr]): UStr -> parts.flow.join("".u);
   }
 
-Follower:{ read .path: Str; read .name: Str; mut .cursor: mut CapFollowCursor; }
-Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor): mut Follower -> { .path -> path; .name -> name; .cursor -> c; } }
+Follower:{ read .path: Str; read .name: Str; mut .cursor: mut CapFollowCursor; mut .compiling: mut base.Var[Bool]; }
+Followers:{ #(path: Str, name: Str, c: mut CapFollowCursor, compiling: mut base.Var[Bool]): mut Follower -> { .path -> path; .name -> name; .cursor -> c; .compiling -> compiling; } }
 
 ErrText:{ #(i: Info): Str -> (i.getMap.get "info").msg.orValue((i.getMap.get "info").prettyStr) }
 Line:{ #(e: FollowEvent): UStr -> e.match{
@@ -112,6 +112,7 @@ Line:{ #(e: FollowEvent): UStr -> e.match{
   .compileError -> ("[compile error]" |).u;
   .terminated -> ("[ended]" |).u;
   }}
+Compiling:{ #(e: FollowEvent, old: Bool): Bool -> e.match{ .compile -> True; .run _ -> False; .output _ -> old; .compileError -> old; .terminated -> False; } }
 IsOutput:{ #(e: FollowEvent): Bool -> e.match{ .compile -> False; .run _ -> False; .output _ -> True; .compileError -> False; .terminated -> False; } }
 Step:{ #(c: mut CapFollowCursor): mut base.Action[Opt[FollowEvent]] -> c.tryGet.map{e -> Block#
   .if{e.isSome} .do{c.next}
@@ -278,7 +279,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{self.inDialog} .return{Void}
       .return{self.render};
     mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name)}).run{
-      .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
+      .ok c -> Block#(followers.add(Followers#(n.path, n.name, c, base.Vars#False)), Void);
       .info e -> self.refuse(ErrText#e);
       };
     mut .unfollow(current: List[Proj]): Void -> Block#(followers.removeIf{f -> current.flow.any{n -> (n.path == (f.path)) && {n.name == (f.name)}} ? { .then -> False; .else -> Block#(f.cursor.stop, True) }}, Void);
@@ -324,7 +325,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     mut .arrived(f: mut Follower, events: Nat, news: mut base.Var[Bool]): Bool -> events > 0 && {Step#(f.cursor).run{
       .ok e -> e.match{
         .empty -> False;
-        .some ev -> Block#(self.output(f.path, Line#ev), IsOutput#ev ? { .then -> Void; .else -> news.set True }, self.arrived(f, events - 1, news));
+        .some ev -> Block#(self.output(f.path, Line#ev), f.compiling.set(Compiling#(ev, f.compiling.get)), IsOutput#ev ? { .then -> Void; .else -> news.set True }, self.arrived(f, events - 1, news));
         };
       .info _ -> Block#(news.set True, True);
       }};
@@ -389,7 +390,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "Look again" .action{self.send{m -> m.refreshCache}}}
         .button{:: .text "Forget" .action{self.send{m -> m.forgetPath(FsPaths.fromStr(sel!.path))}}}
         .width 300, Void)}
-      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (StateText#(desc.get.state)))}, self, sel!, desc.get)
+      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (followers.any{f -> f.path == (sel!.path) && {f.compiling.get}} ? { .then -> "compiling"; .else -> StateText#(desc.get.state) }))}, self, sel!, desc.get)
         .button{b -> b .text "Documentation" .action{b.openMenu{mm -> DocItems#(mm, self, sel!, desc.get.docs)}}}
         .width 300, Void)}
       .if{keep == 0} .do{Block#(shown.set(Outs.of(outs.get, selected.get)), OutputTab#(tabs!, self, sel!, Outs.text(shown.get.parts), area.get), Void)}
