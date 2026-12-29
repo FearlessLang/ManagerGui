@@ -428,7 +428,7 @@ Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortabl
     .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
     };
   }}
-StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(gui, "../../" + (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(Place.parent(Place.parent gui), (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
   .ok _ -> "programs/app";
   .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
   }) + "/stdLib/" + path)}
@@ -452,8 +452,7 @@ PicturesOf:{
   .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
   .inside(folder: Str, path: Str): FsPath -> Block#[FsPath]
     .let bytes= {FsPaths.fromStr(folder).bytes}
-    .let text= {("/" + path).u}
-    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> text.utf8; .else -> text.utf16Le }))};
+    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> ("/" + path).u.utf8; .else -> ("\" + (path.replaceSimultaneous(Lists#("/", "\")))).u.utf16Le }))};
   .text(bytes: List[Byte]): UStr -> Block#[UStr]
     .let c= {base.UStrCleaners.utf8#("".u)}
     .let parts= {base.ELists#[UStr]}
