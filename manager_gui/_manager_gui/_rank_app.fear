@@ -113,16 +113,14 @@ Line:{ #(e: FollowEvent): UStr -> e.match{
   .terminated -> ("[ended]" |).u;
   }}
 IsOutput:{ #(e: FollowEvent): Bool -> e.match{ .compile -> False; .run _ -> False; .output _ -> True; .compileError -> False; .terminated -> False; } }
-Step:{ #(c: mut CapFollowCursor): Opt[FollowEvent] -> Block#
-  .let e= {c#}
+Step:{ #(c: mut CapFollowCursor): mut base.Action[Opt[FollowEvent]] -> c.tryGet.map{e -> Block#
   .if{e.isSome} .do{c.next}
   .return{e}
-  }
-Changed:{ #(c: mut CapChangesCursor): Bool -> Block#
-  .let e= {c#}
+  }}
+Changed:{ #(c: mut CapChangesCursor): mut base.Action[Bool] -> c.tryGet.map{e -> Block#
   .if{e.isSome} .do{c.next}
   .return{e.isSome}
-  }
+  }}
 Strs:{
   .of(i: Info): List[Str] -> i.softList.flow.map{e -> e.softMsg}.list;
   .sorted(l: List[Str]): List[Str] -> l.flow.sort{s -> s}.list;
@@ -192,7 +190,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .closed -> Block#
       .if{changes.get.isFull} .do{changes.get!.stop}
       .return{self.unfollow{}};
-    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes.iso.close}).run{
+    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes}).run{
       .ok c -> Block#(changes.set(Slots#[mut CapChangesCursor]), changes.get.accept c);
       .info e -> self.refuse(ErrText#e);
       };
@@ -279,7 +277,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{followers.size > before} .return{self.refresh}
       .if{self.inDialog} .return{Void}
       .return{self.render};
-    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name).iso.close}).run{
+    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name)}).run{
       .ok c -> Block#(followers.add(Followers#(n.path, n.name, c)), Void);
       .info e -> self.refuse(ErrText#e);
       };
@@ -319,11 +317,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{IsShortcut#(LogText.fileName path)} .return{self.input}
       .do{sys.try#(sys.manager.iso.close, {m -> m.register path}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
       .return{self.input};
-    mut .changed: Bool -> changes.get.isFull && {sys.try#(changes.get!.iso.close, {c -> Changed#c}).run{
+    mut .changed: Bool -> changes.get.isFull && {Changed#(changes.get!).run{
       .ok b -> b;
       .info _ -> Block#(self.listen, True);
       }};
-    mut .arrived(f: mut Follower, events: Nat, news: mut base.Var[Bool]): Bool -> events > 0 && {sys.try#(f.cursor.iso.close, {c -> Step#c}).run{
+    mut .arrived(f: mut Follower, events: Nat, news: mut base.Var[Bool]): Bool -> events > 0 && {Step#(f.cursor).run{
       .ok e -> e.match{
         .empty -> False;
         .some ev -> Block#(self.output(f.path, Line#ev), IsOutput#ev ? { .then -> Void; .else -> news.set True }, self.arrived(f, events - 1, news));
@@ -438,7 +436,7 @@ Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortabl
     .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
     };
   }}
-StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(gui, "../../" + (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(Place.parent(Place.parent gui), (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
   .ok _ -> "programs/app";
   .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
   }) + "/stdLib/" + path)}
@@ -448,22 +446,20 @@ PicturesOf:{
   .named(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
     .openIso u = t
     .let[Str] file= {p.name + ".fearless"}
-    .let[Opt[FsPath]] zip= {Place.zip(u, p.path)}
-    .let[FsPath] path= {zip.orValue(this.inside(p.path, file))}
-    .let[Str] entry= {zip.isSome ? { .then -> file; .else -> "" }}
-    .let bytes= {Files#u.dataRead.readBytes(path, "", entry)}
-    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, entry, StdLib#(u, Place.gui ps, "base/icons")); }}
+    .let[FsPath] path= {Place.zip(u, p.path).match{ .some zip -> this.inZip(zip, file); .empty -> this.inside(p.path, file) }}
+    .let bytes= {Files#u.dataRead.readBytes path}
+    .return{base.Try#{this.image(this.text bytes)}.run{ .ok i -> i; .info _ -> this.random(u, path, StdLib#(u, Place.gui ps, "base/icons")); }}
     }).run{ .ok i -> Opts#i; .info _ -> {}; };
-  .random(s: mut System, path: FsPath, entry: Str, icons: FsPath): Image -> Block#[Image]
+  .random(s: mut System, path: FsPath, icons: FsPath): Image -> Block#[Image]
     .let all= {Files#s.dataRead.list(icons).flow.map(s.iso, {t, f -> LogsOf.paths(t, f)}).list.flow.flatMap{l -> l}.list}
     .let bytes= {Files#s.dataRead.readBytes(all.get(s.randomSeed.getRem(all.size)))}
-    .do{Files#s.dataEdit.writeBytes(path, "", entry, bytes)}
+    .do{Files#s.dataEdit.writeBytes(path, bytes)}
     .return{this.image(this.text bytes)};
   .image(text: UStr): Image -> base.Svgs#text.image(Width#96, Height#96);
   .inside(folder: Str, path: Str): FsPath -> Block#[FsPath]
     .let bytes= {FsPaths.fromStr(folder).bytes}
-    .let text= {("/" + path).u}
-    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> text.utf8; .else -> text.utf16Le }))};
+    .return{FsPaths.fromBytes(bytes ++ (bytes.get 0 == (47.getByte) ? { .then -> ("/" + path).u.utf8; .else -> ("\" + (path.replaceSimultaneous(Lists#("/", "\")))).u.utf16Le }))};
+  .inZip(zip: FsPath, path: Str): FsPath -> FsPaths.fromBytes(zip.bytes ++ (zip.bytes.get 0 == (47.getByte) ? { .then -> ("//" + path).u.utf8; .else -> ("//" + path).u.utf16Le }));
   .text(bytes: List[Byte]): UStr -> Block#[UStr]
     .let c= {base.UStrCleaners.utf8#("".u)}
     .let parts= {base.ELists#[UStr]}

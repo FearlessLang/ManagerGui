@@ -7,11 +7,12 @@ ClaimsOf:{
   .of(s: mut System, p: Proj, ps: List[Proj], c: List[Str]): Claim -> Block#
     .let[Str] disk= {c.get 1}
     .let[Str] entry= {c.get 3}
-    .let[FsPath] path= {c.get 0 .startsWith "base." ? {
+    .let[FsPath] place= {c.get 0 .startsWith "base." ? {
       .then -> StdLib#(s, Place.gui ps, "base/" + disk);
       .else -> disk.isEmpty ? { .then -> Place.zip(s, p.path)!; .else -> PicturesOf.inside(p.path, disk) };
       }}
-    .let bytes= {Files#s.dataRead.readBytes(path, c.get 2, entry)}
+    .let[Str] zips= {c.get 2 .isEmpty ? { .then -> ""; .else -> c.get 2 .replaceSimultaneous(Lists#(";", "//")) + "//" }}
+    .let bytes= {Files#s.dataRead.readBytes(entry.isEmpty ? { .then -> place; .else -> PicturesOf.inZip(place, zips + entry) })}
     .let[Bool] svg= {entry.isEmpty ? { .then -> disk; .else -> entry }.endsWith ".svg"}
     .let[Opt[Image]] image= {base.Try#[Image]{svg ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}.run{ .ok i -> Opts#i; .info _ -> {} }}
     .return{{ .main -> c.get 6; .extension -> c.get 5; .image -> image }};
