@@ -9,7 +9,7 @@ LogsOf:{
     .then -> Lists#(Logs#(LogText.fileName p, p));
     .else -> this.paths(s, p).flow.filter{q -> LogText.fileName q .endsWith ".log"}.map{q -> Logs#(LogText.fileName p + "/" + (LogText.fileName q), q)}.list;
     };
-  .paths(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.close, {t -> Block#
+  .paths(s: mut System, folder: FsPath): List[FsPath] -> s.try#(s.iso.self, {t -> Block#
     .openIso u = t
     .return{Files#u.dataRead.list folder}
     }).run{ .ok l -> l; .info _ -> {}; };

@@ -191,20 +191,20 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .closed -> Block#
       .if{changes.get.isFull} .do{changes.get!.stop}
       .return{self.unfollow{}};
-    mut .listen: Void -> sys.try#(sys.manager.iso.close, {m -> m.changes}).run{
+    mut .listen: Void -> sys.try#(sys.manager.iso.self, {m -> m.changes}).run{
       .ok c -> Block#(changes.set(Slots#[mut CapChangesCursor]), changes.get.accept c);
       .info e -> self.refuse(ErrText#e);
       };
     mut .refuse(text: Str): Void -> Block#(refused.set(Strs.add(refused.get, text)), self.render);
-    mut .query(q: Query): Opt[Info] -> sys.try#(sys.manager.iso.close, {m -> q.run m}).run{
+    mut .query(q: Query): Opt[Info] -> sys.try#(sys.manager.iso.self, {m -> q.run m}).run{
       .ok i -> Opts#i;
       .info e -> Block#[Opt[Info]].do{self.refuse(ErrText#e)}.return{{}};
       };
     .send c -> Block#
       .do{asked.set{}}
-      .do{sys.try#(sys.manager.iso.close, {m -> c.run m}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
+      .do{sys.try#(sys.manager.iso.self, {m -> c.run m}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
       .return{self.refresh};
-    .do a -> sys.try#(sys.iso.close, {t -> Block#
+    .do a -> sys.try#(sys.iso.self, {t -> Block#
       .openIso u = t
       .return{a.run u}
       }).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
@@ -217,7 +217,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{ticksToWork.get == 1 || {filling.get.isEmpty}} .return{Void}
       .let[Fill] f= {filling.get!}
       .let[Str] text= {typed.get}
-      .return{sys.try#(sys.iso.close, {t -> Block#
+      .return{sys.try#(sys.iso.self, {t -> Block#
         .openIso u = t
         .return{f.run(u, text)}
         }).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
@@ -229,7 +229,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{self.render};
     .save -> Block#
       .let[Str] text= {typed.get}
-      .return{sys.try#(sys.manager.iso.close, {m -> m.editMetadata(Infos.fromStr text)}).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
+      .return{sys.try#(sys.manager.iso.self, {m -> m.editMetadata(Infos.fromStr text)}).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
     .back -> Block#(Block#(asked.set{}, logText.set{}, filling.set{}, editing.set False), self.render);
     .select path -> Block#
       .do{selected.set path}
@@ -245,7 +245,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
       .info e -> self.refuse(ErrText#e);
       };
-    mut .read(log: Log): mut base.Action[List[Byte]] -> sys.try#(sys.iso.close, {t -> Block#
+    mut .read(log: Log): mut base.Action[List[Byte]] -> sys.try#(sys.iso.self, {t -> Block#
       .openIso u = t
       .return{Files#u.dataRead.readBytes(log.path)}
       });
@@ -278,7 +278,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{followers.size > before} .return{self.refresh}
       .if{self.inDialog} .return{Void}
       .return{self.render};
-    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.close, {m -> m.follow(n.name)}).run{
+    mut .follow(n: Proj): Void -> sys.try#(sys.manager.iso.self, {m -> m.follow(n.name)}).run{
       .ok c -> Block#(followers.add(Followers#(n.path, n.name, c, base.Vars#False)), Void);
       .info e -> self.refuse(ErrText#e);
       };
@@ -299,7 +299,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .return{Opts#(Descs#((is.get 0 .getMap.get "state").getMsg, is.without 0, logs, tests!, Strs.of(is.get 0 .softMap.get "upToDate"), claims!))};
     mut .claims(p: Proj, manifests: List[Info]): Opt[List[Claim]] -> Block#[Opt[List[Claim]]]
       .let[List[Proj]] all= {projs.get}
-      .return{sys.try#(sys.iso.close, {t -> Block#
+      .return{sys.try#(sys.iso.self, {t -> Block#
         .openIso u = t
         .return{ClaimsOf#(u, p, all, manifests)}
         }).run{ .ok l -> Opts#l; .info e -> Block#[Opt[List[Claim]]].do{self.refuse(ErrText#e)}.return{{}}; }};
@@ -316,7 +316,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{inputs.next}
       .let[FsPath] path= {i!.path}
       .if{IsShortcut#(LogText.fileName path)} .return{self.input}
-      .do{sys.try#(sys.manager.iso.close, {m -> m.register path}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
+      .do{sys.try#(sys.manager.iso.self, {m -> m.register path}).run{ .ok _ -> Void; .info e -> self.refuse(ErrText#e); }}
       .return{self.input};
     mut .changed: Bool -> changes.get.isFull && {Changed#(changes.get!).run{
       .ok b -> b;
@@ -430,21 +430,21 @@ Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc): mut 
   }
 Rows:{ #(a: mut Pane): mut Pane -> a.fill.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True).width 300 .height 100 }
 
-Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortable.iso.self, {n -> n.windows.iso.self}).run{
   .ok w -> w.wholeFsAccess.insteadOf;
-  .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{
+  .info _ -> s.try#(s.nonPortable.iso.self, {n -> n.linux.iso.self}).run{
     .ok l -> l.wholeFsAccess.insteadOf;
     .info _ -> s.nonPortable.macOs.wholeFsAccess.insteadOf;
     };
   }}
-StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(Place.parent(Place.parent gui), (s.try#(s.nonPortable.iso.close, {n -> n.windows.iso.close}).run{
+StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(Place.parent(Place.parent gui), (s.try#(s.nonPortable.iso.self, {n -> n.windows.iso.self}).run{
   .ok _ -> "programs/app";
-  .info _ -> s.try#(s.nonPortable.iso.close, {n -> n.linux.iso.close}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
+  .info _ -> s.try#(s.nonPortable.iso.self, {n -> n.linux.iso.self}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
   }) + "/stdLib/" + path)}
 PicturesOf:{
   #(s: iso base.ToIso[System], ps: List[Proj]): List[Opt[Image]] -> ps.flow.map(s, {t, p -> this.of(t, p, ps)}).list;
   .of(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> p.name.isEmpty ? { .then -> {}; .else -> this.named(s, p, ps) };
-  .named(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.close, {t -> Block#
+  .named(s: mut System, p: Proj, ps: List[Proj]): Opt[Image] -> s.try#(s.iso.self, {t -> Block#
     .openIso u = t
     .let[Str] file= {p.name + ".fearless"}
     .let[FsPath] path= {Place.zip(u, p.path).match{ .some zip -> this.inZip(zip, file); .empty -> this.inside(p.path, file) }}
