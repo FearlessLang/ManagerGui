@@ -1,0 +1,39 @@
+Long:{ .key: Str; .caption: Str; .writes: Bool; .main: base.InfoMain; .arg: Info; .ok(g: mut Gui, i: Info): Void; .failed(g: mut Gui, text: Str): Void; }
+Job:{ .long: Long; .process: base.RunningMain; }
+Jobs:{ #(long: Long, process: base.RunningMain): Job -> { .long -> long; .process -> process; } }
+Late:{ .text: Str; .fill: Opt[Fill]; .typed: Str; }
+Lates:{ #(text: Str, fill: Opt[Fill], typed: Str): Late -> { .text -> text; .fill -> fill; .typed -> typed; } }
+
+Planning:{ #(path: Str): Long -> {
+  .key -> "fix " + path;
+  .caption -> "Looking at the files of " + (LogText.fileName(FsPaths.fromStr path));
+  .writes -> False;
+  .main -> PlanMain;
+  .arg -> Infos.msg path;
+  .ok(g, i) -> g.planned(PlanInfo.of i);
+  .failed(g, text) -> g.late(Lates#(text, {}, ""));
+  }}
+PlanMain: base.InfoMain{ .main(s, arg) -> PlanInfo#(Plans#(s, arg.getMsg)) }
+PlanInfo:{
+  #(p: Plan): Info -> Infos.map("project", Infos.msg(p.project.str), "moves", p.moves.flow.map{m -> Infos.list(Infos.msg(m.from.str), Infos.msg(m.to.str), Infos.msg(m.time))}.list.info{::});
+  .of(i: Info): Plan -> Block#
+    .let[FsPath] project= {FsPaths.fromStr((i.getMap.get "project").getMsg)}
+    .let[List[Move]] moves= {(i.getMap.get "moves").softList.flow.map{m -> Strs.of m}.map{m -> Moves#(FsPaths.fromStr(m.get 0), FsPaths.fromStr(m.get 1), m.get 2)}.list}
+    .return{{ .project -> project; .moves -> moves; }};
+  }
+Moving:{ #(plan: Plan): Long -> {
+  .key -> "fix " + (plan.project.str);
+  .caption -> "Moving the files of " + (LogText.fileName(plan.project));
+  .writes -> True;
+  .main -> MoveMain;
+  .arg -> PlanInfo#plan;
+  .ok(g, i) -> g.moved(MovedInfo.of(plan, i));
+  .failed(g, text) -> g.late(Lates#(text, {}, ""));
+  }}
+MoveMain: base.InfoMain{ .main(s, arg) -> MovedInfo#(MoveAll#(s, PlanInfo.of arg)) }
+MovedInfo:{
+  #(r: Moved): Info -> r.failed.flow.map{f -> Infos.list(Infos.msg(f.move.key), Infos.msg(f.reason))}.list.info{::};
+  .of(plan: Plan, i: Info): Moved -> Block#
+    .let[List[Failure]] failed= {i.softList.flow.map{f -> Strs.of f}.map{f -> Failures#(plan.moves.flow.filter{m -> m.key == (f.get 0)}.first!, f.get 1)}.list}
+    .return{{ .plan -> plan; .failed -> failed; }};
+  }

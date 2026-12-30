@@ -1,4 +1,6 @@
-Claim:{ .main: Str; .extension: Str; .image: Opt[Image]; }
+Claim:{ .main: Str; .extension: Str; .bytes: List[Byte]; .image: Opt[Image];
+  .key: Str -> this.main + "." + (this.extension) + " " + (this.bytes.flow.map{b -> b.nat.str}.join " ");
+  }
 ClaimsOf:{
   #(s: mut System, p: Proj, ps: List[Proj], manifests: List[Info]): List[Claim] -> manifests.flow
     .flatMap{m -> (m.softMap.get "mains").softMap.flow{main, claims -> claims.softList.flow.flatMap{l -> l.softList}.map{c -> Strs.add(Strs.of c, main)}.list}.flatMap{l -> l}.list}
@@ -10,12 +12,12 @@ ClaimsOf:{
       .then -> StdLib#(s, Place.gui ps, "base/" + file);
       .else -> file.startsWith ".//" ? { .then -> PicturesOf.inZip(Place.zip(s, p.path)!, file.sub(3, file.size)); .else -> PicturesOf.inside(p.path, file) };
       }}
-    .let[Opt[Image]] image= {s.try#(s.iso.self, {t -> Block#
+    .let[List[Byte]] bytes= {s.try#(s.iso.self, {t -> Block#
       .openIso u = t
-      .let bytes= {Files#u.dataRead.readBytes path}
-      .return{file.endsWith ".svg" ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}
-      }).run{ .ok i -> Opts#i; .info _ -> {} }}
-    .return{{ .main -> c.get 4; .extension -> c.get 3; .image -> image }};
+      .return{Files#u.dataRead.readBytes path}
+      }).run{ .ok b -> b; .info _ -> {} }}
+    .let[Opt[Image]] image= {base.Try#{file.endsWith ".svg" ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}.run{ .ok i -> Opts#i; .info _ -> {} }}
+    .return{{ .main -> c.get 4; .extension -> c.get 3; .bytes -> bytes; .image -> image }};
   }
 ClaimRows:{ #(a: mut Pane, d: Desc): mut Pane -> Block#(
   d.mains.flow.filter{main -> d.claims.flow.any{c -> c.main == main}}.for{main -> Block#(a.pane{r -> Block#[mut Pane]
