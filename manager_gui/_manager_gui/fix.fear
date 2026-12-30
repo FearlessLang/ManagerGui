@@ -1,0 +1,150 @@
+Move:{ .from: FsPath; .to: FsPath; .time: Str; .key: Str -> this.from.str + (this.to.str) + (this.time); }
+Moves:{ #(from: FsPath, to: FsPath, time: Str): Move -> { .from -> from; .to -> to; .time -> time; } }
+Plan:{ .project: FsPath; .moves: List[Move];
+  .key: Str -> this.moves.flow.map{m -> m.key}.join "";
+  .shown(p: FsPath): UStr -> LogText.fileName(this.project).u + (Names.uText(p, this.project.bytes.size));
+  }
+MoveRows:{ #(a: mut Pane, plan: Plan): mut Pane -> Block#(
+  plan.moves.flow.for{m -> Block#(a.label{:: .uText(plan.shown(m.from) + (" -> ".u) + (plan.shown(m.to)))}, Void)},
+  a)}
+Plans:{
+  #(s: mut System, path: Str): Plan -> Block#
+    .let[FsPath] project= {FsPaths.fromStr path}
+    .let[Opt[FsPath]] zip= {Place.zip(s, path)}
+    .let[FsPath] away= {this.free(s, project, 1)}
+    .let[List[FsPath]] all= {Files#s.dataRead.list project}
+    .let[List[Node]] outside= {Nodes#(s, project, zip.isEmpty ? { .then -> all; .else -> all.flow.filter{p -> LogText.fileName p .startsWith "."}.list }, {}, False)}
+    .let[List[Node]] inside= {zip.isEmpty ? { .then -> {}; .else -> Nodes#(s, zip!, Files#s.dataRead.list(zip!), Opts#(Nodes.time(Files#s.dataRead.info(zip!))), False) }}
+    .let[List[Move]] moves= {Fixes#(project, away, outside) ++ (Fixes#(project, away, inside))}
+    .return{{ .project -> project; .moves -> moves; }};
+  .free(s: mut System, project: FsPath, n: Nat): FsPath -> Block#[FsPath]
+    .let[FsPath] res= {Names.with(project, project.bytes.size, "_fix" + (n == 1 ? { .then -> ""; .else -> n.str }))}
+    .if{Place.exists(s, res)} .return{this.free(s, project, n + 1)}
+    .return{res};
+  }
+MoveAll:{ #(plan: Plan): Act -> {s -> Block#
+  .if{Plans#(s, plan.project.str).key != (plan.key)} .error{"The files of the fearless project changed after this list was made. Nothing was moved:" | "use Fix again to see the new list."}
+  .return{plan.moves.flow.for(s, {t, m -> Files#t.dataEdit.move(m.from, m.to)})}
+  }}
+
+Node:{ .path: FsPath; .start: Nat; .name: Str; .kind: Str; .isText: Bool; .time: Str; .kids: List[Node]; }
+Nodes:{
+  #(s: mut System, folder: FsPath, kids: List[FsPath], zipTime: Opt[Str], inHidden: Bool): List[Node] ->
+    kids.flow.map(s.iso, {t, p -> this.of(t, p, Names.start(folder, p), zipTime, inHidden)}).list;
+  .of(s: mut System, p: FsPath, start: Nat, zipTime: Opt[Str], inHidden: Bool): Node -> Block#[Node]
+    .let[Str] name= {Names.text(p, start)}
+    .let[Bool] hidden= {inHidden || {name.startsWith "."}}
+    .let[Bool] zipName= {hidden.not && {name.lower.endsWith ".zip"}}
+    .if{zipTime.isSome} .return{this.inZip(s, p, start, name, zipTime, hidden, zipName)}
+    .let[Info] info= {Files#s.dataRead.info p}
+    .let[Str] kind= {(info.getMap.get "kind").getMsg}
+    .let[Str] time= {this.time info}
+    .if{kind == "folder"} .return{this.with(p, start, name, kind, False, time, this#(s, p, Files#s.dataRead.list p, {}, hidden))}
+    .if{kind != "file"} .return{this.with(p, start, name, "other", False, time, {})}
+    .if{zipName.not} .return{this.file(s, p, start, name, time, hidden)}
+    .let[Opt[List[FsPath]]] kids= {this.list(s, p)}
+    .if{kids.isEmpty} .return{this.with(p, start, name, "other", False, time, {})}
+    .return{this.with(p, start, name, "zip", False, time, this#(s, p, kids!, Opts#time, hidden))};
+  .inZip(s: mut System, p: FsPath, start: Nat, name: Str, zipTime: Opt[Str], hidden: Bool, zipName: Bool): Node -> Block#[Node]
+    .let[Opt[List[FsPath]]] kids= {this.list(s, p)}
+    .if{kids.isEmpty && {zipName}} .return{this.with(p, start, name, "other", False, zipTime!, {})}
+    .if{kids.isEmpty} .return{this.file(s, p, start, name, zipTime!, hidden)}
+    .let[Bool] isFolder= {kids!.isEmpty ? { .then -> this.isFile(s, p).not; .else -> Names.start(p, kids!.get 0) == (p.bytes.size + (Names.unit p)) }}
+    .if{isFolder || {zipName}} .return{this.with(p, start, name, isFolder ? { .then -> "folder"; .else -> "zip" }, False, zipTime!, this#(s, p, kids!, zipTime, hidden))}
+    .return{this.file(s, p, start, name, zipTime!, hidden)};
+  .file(s: mut System, p: FsPath, start: Nat, name: Str, time: Str, hidden: Bool): Node ->
+    this.with(p, start, name, "file", hidden.not && {Names.ending(name.lower).isEmpty} && {this.isText(Files#s.dataRead.readBytes p)}, time, {});
+  .with(path: FsPath, start: Nat, name: Str, kind: Str, isText: Bool, time: Str, kids: List[Node]): Node ->
+    { .path -> path; .start -> start; .name -> name; .kind -> kind; .isText -> isText; .time -> time; .kids -> kids; };
+  .time(info: Info): Str -> (info.getMap.get "lastModifiedTime").getMsg;
+  .list(s: mut System, p: FsPath): Opt[List[FsPath]] -> s.try#(s.iso.self, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.list p}
+    }).run{ .ok l -> Opts#l; .info _ -> {} };
+  .isFile(s: mut System, p: FsPath): Bool -> s.try#(s.iso.self, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataRead.readBytes p}
+    }).run{ .ok _ -> True; .info _ -> False };
+  .isText(bytes: List[Byte]): Bool -> base.Try#{PicturesOf.text bytes}.run{ .ok _ -> True; .info _ -> False };
+  }
+
+Fixes:{
+  #(project: FsPath, away: FsPath, nodes: List[Node]): List[Move] -> this.all(project, away, nodes);
+  .all(project: FsPath, away: FsPath, nodes: List[Node]): mut List[Move] -> Block#
+    .let moves= {base.ELists#[Move]}
+    .do{Block#(this.folder(moves, project, away, nodes, 0, False), Void)}
+    .return{moves.list};
+  .folder(moves: mut base.EList[Move], project: FsPath, away: FsPath, nodes: List[Node], used: Nat, inHidden: Bool): Bool -> Block#[Bool]
+    .let done= {base.ESets#[Str,Str]{::}}
+    .var[Bool] empty= {True}
+    .do{nodes.flow.for{n -> Block#[Void]
+      .let[Bool] hidden= {inHidden || {n.name.startsWith "."}}
+      .let[Nat] room= {hidden ? { .then -> 250; .else -> 200 }}
+      .let[Str] name= {n.kind == "other" || {used >= room} ? { .then -> ""; .else -> this.name(done, nodes, n, hidden, room - used, 1) }}
+      .let inside= {base.ELists#[Move]}
+      .let[Bool] nothingLeft= {n.kind != "file" && {name.isEmpty.not} && {this.folder(inside, project, away, n.kids, used + (name.size) + 1 - (n.kind == "zip" ? { .then -> 4; .else -> 0 }), hidden)}}
+      .if{name.isEmpty || {nothingLeft && {inHidden.not}}} .return{Block#(moves.add(Moves#(n.path, FsPaths.fromBytes(away.bytes ++ (n.path.bytes.subList(project.bytes.size))), n.time)), Void)}
+      .do{empty.set False}
+      .do{Block#(done.add(this.key(name, hidden)), Void)}
+      .do{Block#(moves.addAll inside, Void)}
+      .if{name == (n.name)} .return{Void}
+      .return{Block#(moves.add(Moves#(n.path, Names.with(n.path, n.start, name), n.time)), Void)}
+      }}
+    .return{empty.get};
+  .name(done: mut base.ESet[Str], nodes: List[Node], n: Node, hidden: Bool, room: Nat, i: Nat): Str -> Block#[Str]
+    .let[Str] res= {hidden ? { .then -> Names.hidden(n, room, i); .else -> Names.visible(n, room, i) }}
+    .if{res.isEmpty} .return{res}
+    .let[Str] key= {this.key(res, hidden)}
+    .let[Nat] taken= {nodes.flow.filter{o -> this.key(o.name, hidden) == key}.size}
+    .let[Nat] own= {this.key(n.name, hidden) == key ? { .then -> 1; .else -> 0 }}
+    .if{done.contains key .not && {res == (n.name) || {taken == own}}} .return{res}
+    .return{this.name(done, nodes, n, hidden, room, i + 1)};
+  .key(name: Str, hidden: Bool): Str -> hidden.not && {name.lower.endsWith ".zip"} ? { .then -> name.lower.sub(0, name.size - 4); .else -> name.lower };
+  }
+
+Names:{
+  .good: Str -> "abcdefghijklmnopqrstuvwxyz0123456789_";
+  .double: List[Str] -> Lists#(".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.lz4", ".d.ts", ".d.ts.map", ".js.map", ".css.map", ".min.js", ".min.css");
+  .visible(n: Node, room: Nat, i: Nat): Str -> Block#[Str]
+    .let[Str] low= {n.name.lower}
+    .let[Str] ending= {n.kind == "folder" ? { .then -> ""; .else -> this.ending low }}
+    .let[Str] ext= {n.kind == "folder" || {ending.isEmpty.not} ? { .then -> ending; .else -> n.isText ? { .then -> ".txt"; .else -> ".bin" } }}
+    .let[Str] words= {this.words(low.sub(0, low.size - (ending.size)))}
+    .let[Str] start= {(words.isEmpty || {NameOk.all(words.sub(0, 1), "0123456789")} || {Strs.has(NameOk.reserved, words)} ? { .then -> "p"; .else -> "" }) + words}
+    .let[Str] end= {i == 1 ? { .then -> ""; .else -> "_" + i }}
+    .if{ext.size + (end.size) >= room} .return{""}
+    .let[Nat] most= {room - (ext.size)}
+    .return{this.cut(start, (most > 191 ? { .then -> 191; .else -> most }) - (end.size)) + end + ext};
+  .hidden(n: Node, room: Nat, i: Nat): Str -> Block#[Str]
+    .let[Str] name= {n.name.replaceSimultaneous(Lists#("<", "_", ">", "_", ":", "_", `"`, "_", "/", "_", "\", "_", "|", "_", "*", "_") ++ (Lists#("?", "_")))}
+    .let[Str] first= {("x" + (name.sub(0, name.indexOf "." .orValue(name.size)))).trim.lower}
+    .let[Bool] isDevice= {(NameOk.reserved ++ (Lists#("conin$", "conout$"))).flow.any{r -> first == ("x" + r)}}
+    .let[Str] end= {i == 1 ? { .then -> ""; .else -> "_" + i }}
+    .if{end.size >= room} .return{""}
+    .let[Str] res= {this.cut((isDevice ? { .then -> "_"; .else -> "" }) + name, room - (end.size))}
+    .return{(end.isEmpty && {res.endsWith "." || {res.endsWith " "}} ? { .then -> res.sub(0, res.size - 1) + "_"; .else -> res }) + end};
+  .ending(low: Str): Str -> Block#[Str]
+    .let[Opt[Str]] double= {this.double.flow.filter{d -> low.endsWith d}.first}
+    .if{double.isSome} .return{double!}
+    .let[Str] last= {low.sub(low.lastIndexOf "." .orValue(low.size), low.size)}
+    .return{last.size > 1 && {last.size <= 17} && {NameOk.all(last.sub(1, last.size), "abcdefghijklmnopqrstuvwxyz0123456789")} ? { .then -> last; .else -> "" }};
+  .words(low: Str): Str -> (0 =~~ (low.size)).seqFlow.map{i -> low.sub(i, i + 1)}.map{c -> this.good.contains c ? { .then -> c; .else -> " " }}.join "".split " ".flow.filter{w -> w.isEmpty.not}.join "_";
+  .cut(t: Str, most: Nat): Str -> t.size <= most ? { .then -> t; .else -> t.sub(0, most) };
+  .unit(p: FsPath): Nat -> p.bytes.get 0 == (47.getByte) ? { .then -> 1; .else -> 2 };
+  .start(folder: FsPath, p: FsPath): Nat -> Block#[Nat]
+    .let[Nat] unit= {this.unit p}
+    .let[Nat] next= {folder.bytes.size + unit}
+    .let[Bool] isZip= {p.bytes.get next == (47.getByte) && {unit == 1 || {p.bytes.get(next + 1) == (0.getByte)}}}
+    .return{isZip ? { .then -> next + unit; .else -> next }};
+  .with(p: FsPath, end: Nat, text: Str): FsPath -> FsPaths.fromBytes(p.bytes.subList(0, end) ++ (this.unit p == 1 ? { .then -> text.u.utf8; .else -> text.u.utf16Le }));
+  .text(p: FsPath, start: Nat): Str -> LogText.of(p.bytes.subList start, this.unit p == 1 ? {
+    .then -> base.StrCleaners.utf8OrElse{{_, _, _, _ -> "?"}};
+    .else -> base.StrCleaners.utf16LeOrElse{{_, _, _, _ -> "?"}};
+    }).replaceSimultaneous(Lists#("" |, "?"));
+  .uText(p: FsPath, start: Nat): UStr -> Block#[UStr]
+    .let[UStr] res= {PicturesOf.uText(p.bytes.subList start, this.unit p == 1 ? {
+      .then -> base.UStrCleaners.utf8OrElse{{_, _, _, _ -> "?".u}};
+      .else -> base.UStrCleaners.utf16LeOrElse{{_, _, _, _ -> "?".u}};
+      })}
+    .return{res.flow.any{c -> c == 10} ? { .then -> this.text(p, start).u; .else -> res }};
+  }

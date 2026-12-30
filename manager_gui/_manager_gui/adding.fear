@@ -43,7 +43,7 @@ ImportZip:{ #(projs: List[Proj], sel: Opt[Proj]): Fill -> {
   .run(s, url) -> Block#
     .let[Str] file= {url.sub(url.lastIndexOf "/" .match{ .some i -> i + 1; .empty -> 0 }, url.size)}
     .let[Str] name= {file.endsWith ".zip" ? { .then -> file.sub(0, file.size - 4); .else -> "" }}
-    .if{(url.startsWith "https://" && {NameOk#name} && {name.endsWith "_app" || {name.endsWith "_lib"}}).not} .error{(url.escape) + " is not the URL of a zip that can be added:" | `the URL starts with "https://" and ends with "_app.zip" for a fearless project, as "lights_out_app.zip", or with "_lib.zip" for a library, as "text_kit_lib.zip".`}
+    .if{(url.startsWith "https://" && {NameOk#name} && {name.endsWith "_app" || {name.endsWith "_lib"}} && {url.size > (file.size + 8)}).not} .error{(url.escape) + " is not the URL of a zip that can be added:" | `a fearless project has a URL like "https://a.org/lights_out_app.zip", and a library has a URL like "https://a.org/text_kit_lib.zip".`}
     .if{name.endsWith "_lib" && {sel.isEmpty || {sel!.name.isEmpty}}} .error{file + " is a library: select first the fearless project that will use that library."}
     .if{name.endsWith "_lib" && {Place.zip(s, sel!.path).isSome}} .error{file + " is a library, and the fearless project " + (sel!.name) + " is in a zip:" | "a library can not be added to a fearless project that is in a zip."}
     .let content= {s.download.downloadBytes(base.Urls#url, 100_000_000)}
