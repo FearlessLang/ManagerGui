@@ -4,9 +4,21 @@ Plan:{ .project: FsPath; .moves: List[Move];
   .key: Str -> this.moves.flow.map{m -> m.key}.join "";
   .shown(p: FsPath): UStr -> LogText.fileName(this.project).u + (Names.uText(p, this.project.bytes.size));
   }
-MoveRows:{ #(a: mut Pane, plan: Plan): mut Pane -> Block#(
-  plan.moves.flow.for{m -> Block#(a.label{:: .uText(plan.shown(m.from) + (" -> ".u) + (plan.shown(m.to)))}, Void)},
+Failure:{ .move: Move; .reason: Str; }
+Failures:{ #(move: Move, reason: Str): Failure -> { .move -> move; .reason -> reason; } }
+Moved:{ .plan: Plan; .failed: List[Failure];
+  .done: List[Move] -> this.plan.moves.flow.filter{m -> this.failed.flow.any{f -> f.move.key == (m.key)}.not}.list;
+  }
+MoveRow:{ #(a: mut Pane, plan: Plan, m: Move): mut Pane -> a.label{:: .uText(plan.shown(m.from) + (" -> ".u) + (plan.shown(m.to)))} }
+MoveRows:{ #(a: mut Pane, plan: Plan, moves: List[Move]): mut Pane -> Block#(
+  moves.flow.for{m -> Block#(MoveRow#(a, plan, m), Void)},
   a)}
+MovedRows:{ #(a: mut Pane, r: Moved): mut Pane -> Block#[mut Pane]
+  .do{Block#(a.label{:: .text "Fix could not move these files and folders. Remove the cause, then use Fix again:"}, Void)}
+  .do{r.failed.flow.for{f -> Block#(MoveRow#(a, r.plan, f.move).label{:: .text("    " + (f.reason))}, Void)}}
+  .if{r.done.isEmpty} .return{a}
+  .return{MoveRows#(a.label{:: .text "Fix moved these files and folders:"}, r.plan, r.done)}
+  }
 Plans:{
   #(s: mut System, path: Str): Plan -> Block#
     .let[FsPath] project= {FsPaths.fromStr path}
@@ -22,11 +34,20 @@ Plans:{
     .if{Place.exists(s, res)} .return{this.free(s, project, n + 1)}
     .return{res};
   }
-MoveAll:{ #(plan: Plan): Act -> {s -> Block#
-  .if{Plans#(s, plan.project.str).key != (plan.key)} .error{"The files of the fearless project changed after this list was made. Nothing was moved:" | "use Fix again to see the new list."}
-  .do{plan.moves.flow.for(s, {t, m -> Files#t.dataEdit.move(m.from, m.to)})}
-  .return{s.manager.refreshCache}
-  }}
+MoveAll:{
+  #(s: mut System, plan: Plan): Moved -> Block#[Moved]
+    .if{Plans#(s, plan.project.str).key != (plan.key)} .error{"The files of the fearless project changed after this list was made. Nothing was moved:" | "use Fix again to see the new list."}
+    .return{this.each(s, plan)};
+  .each(s: mut System, plan: Plan): Moved -> Block#[Moved]
+    .let[List[Failure]] failed= {plan.moves.flow.map(s.iso, {t, m -> this.of(t, m)}).list.flow.flatMap{l -> l}.list}
+    .if{failed.isEmpty} .do{s.manager.refreshCache}
+    .if{failed.isEmpty.not} .do{s.try#(s.manager.iso.self, {m -> m.refreshCache}).run{ .ok _ -> Void; .info _ -> Void }}
+    .return{{ .plan -> plan; .failed -> failed; }};
+  .of(s: mut System, m: Move): List[Failure] -> s.try#(s.iso.self, {t -> Block#
+    .openIso u = t
+    .return{Files#u.dataEdit.move(m.from, m.to)}
+    }).run{ .ok _ -> {}; .info e -> Lists#(Failures#(m, ErrText#e .split ": " .getLast.split("" |).flow.join " ")) };
+  }
 
 Node:{ .path: FsPath; .start: Nat; .name: Str; .kind: Str; .isText: Bool; .time: Str; .kids: List[Node]; }
 Nodes:{

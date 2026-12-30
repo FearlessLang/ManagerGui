@@ -182,6 +182,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[Bool] editing= {False}
   .var[Str] opened= {""}
   .var[Opt[Plan]] fixing= {{}}
+  .var[Opt[Plan]] moving= {{}}
+  .var[Opt[Moved]] moved= {{}}
   .var[Opt[Act]] pending= {{}}
   .var[Opt[Str]] planning= {{}}
   .var[Nat] openTab= {0}
@@ -230,7 +232,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .ok p -> p.moves.isEmpty ? { .then -> self.refuse "Nothing to fix: Fearless accepts the name and the place of each file."; .else -> Block#(fixing.set(Opts#p), self.render) };
       .info e -> self.refuse(ErrText#e);
       };
-    .move -> Block#(pending.set(Opts#(MoveAll#(fixing.get!))), fixing.set{}, self.later "Moving the files");
+    .move -> Block#(moving.set(fixing.get), fixing.set{}, self.later "Moving the files");
+    mut .moveAll(plan: Plan): Void -> sys.try#(sys.iso.self, {t -> Block#
+      .openIso u = t
+      .return{MoveAll#(u, plan)}
+      }).run{
+      .ok r -> Block#(moved.set(r.failed.isEmpty ? { .then -> {}; .else -> Opts#r }), self.render, self.refresh);
+      .info e -> self.refuse(ErrText#e);
+      };
     mut .later(caption: Str): Void -> Block#
       .do{Block#(tiles!.clear, self.noProject 0)}
       .do{ticksToWork.set 2}
@@ -242,6 +251,9 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let[Opt[Str]] path= {planning.get}
       .do{planning.set{}}
       .if{path.isSome} .return{self.plan(path!)}
+      .let[Opt[Plan]] plan= {moving.get}
+      .do{moving.set{}}
+      .if{plan.isSome} .return{self.moveAll(plan!)}
       .let[Act] a= {pending.get!}
       .do{pending.set{}}
       .return{sys.try#(sys.iso.self, {t -> Block#
@@ -263,7 +275,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .if{n.metadata.prettyStr != old} .error{"The metadata changed after this text was opened. Nothing was saved:" | "copy what you need of your text, then press Cancel and Edit metadata."}
         .return{n.editMetadata(Infos.fromStr text)}
         }).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
-    .back -> Block#(Block#(asked.set{}, logText.set{}, filling.set{}, editing.set False, fixing.set{}), self.render);
+    .back -> Block#(Block#(asked.set{}, logText.set{}, filling.set{}, editing.set False), fixing.set{}, moved.set{}, self.render);
     .select path -> Block#
       .do{selected.set path}
       .do{self.mark}
@@ -367,8 +379,8 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{area.get.isFull.not || {out.dropped + (out.parts.size) == (old.dropped + (old.parts.size))}} .return{Void}
       .do{Block#(out.dropped == (old.dropped) ? { .then -> area.get!.uAppend(Outs.text(out.parts.subList(old.parts.size))); .else -> area.get!.uText(Outs.text(out.parts)) }, Void)}
       .return{shown.set out};
-    mut .inDialog: Bool -> refused.get.isEmpty.not || {asked.get.isSome} || {logText.get.isSome} || {filling.get.isSome} || {editing.get} || {fixing.get.isSome} || {self.isWorking};
-    mut .isWorking: Bool -> pending.get.isSome || {planning.get.isSome};
+    mut .inDialog: Bool -> refused.get.isEmpty.not || {asked.get.isSome} || {logText.get.isSome} || {filling.get.isSome} || {editing.get} || {fixing.get.isSome} || {moved.get.isSome} || {self.isWorking};
+    mut .isWorking: Bool -> pending.get.isSome || {planning.get.isSome} || {moving.get.isSome};
     mut .render: Void -> Block#
       .let t= {top!.clear}
       .let w= {tiles!.clear}
@@ -396,7 +408,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{fixing.get.isSome} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
         .label{:: .text "Fix moves these files and folders:"}
         .pane{:: .centered(False).button{:: .text "Ok" .action{self.move}}.button{:: .text "Cancel" .action{self.back}}.pack}
-        .pane{b -> MoveRows#(b.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True), fixing.get!).width 940 .height 440}
+        .pane{b -> MoveRows#(b.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True), fixing.get!, fixing.get!.moves).width 940 .height 440}
+        .pack}.pack, Void)}
+      .if{moved.get.isSome} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
+        .button{:: .text "Close" .action{self.back}}
+        .pane{b -> MovedRows#(b.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True), moved.get!).width 940 .height 480}
         .pack}.pack, Void)}
       .if{self.isWorking} .return{Void}
       .let[List[Proj]] all= {projs.get}
