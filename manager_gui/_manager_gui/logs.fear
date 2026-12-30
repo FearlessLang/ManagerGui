@@ -17,7 +17,10 @@ LogsOf:{
   }
 LogText:{
   #(bytes: List[Byte]): Str -> this.of(bytes, base.StrCleaners.softText);
-  .last(bytes: List[Byte]): Str -> LastPart#(this#(bytes.size <= 400000 ? { .then -> bytes; .else -> bytes.subList(bytes.size - 400000) }));
+  .last(bytes: List[Byte]): UStr -> Block#[UStr]
+    .let[List[Byte]] end= {bytes.size <= 400004 ? { .then -> bytes; .else -> bytes.subList(bytes.size - 400004) }}
+    .let[List[Nat]] starts= {(0 =~~ (end.size)).seqFlow.filter{i -> end.get i .nat < 128 || {end.get i .nat >= 192}}.list}
+    .return{PicturesOf.uText(end.subList(starts.size <= 100000 ? { .then -> 0; .else -> starts.get(starts.size - 100000) }), base.UStrCleaners.text)};
   .fileName(p: FsPath): Str -> Block#
     .let[Str] text= {Names.text(p, 0)}
     .return{text.sub((text.lastIndexOf(Names.unit p == 1 ? { .then -> "/"; .else -> "\" }))! + 1, text.size)};

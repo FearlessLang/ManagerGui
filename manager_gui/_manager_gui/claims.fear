@@ -10,8 +10,11 @@ ClaimsOf:{
       .then -> StdLib#(s, Place.gui ps, "base/" + file);
       .else -> file.startsWith ".//" ? { .then -> PicturesOf.inZip(Place.zip(s, p.path)!, file.sub(3, file.size)); .else -> PicturesOf.inside(p.path, file) };
       }}
-    .let bytes= {Files#s.dataRead.readBytes path}
-    .let[Opt[Image]] image= {base.Try#[Image]{file.endsWith ".svg" ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}.run{ .ok i -> Opts#i; .info _ -> {} }}
+    .let[Opt[Image]] image= {s.try#(s.iso.self, {t -> Block#
+      .openIso u = t
+      .let bytes= {Files#u.dataRead.readBytes path}
+      .return{file.endsWith ".svg" ? { .then -> PicturesOf.image(PicturesOf.text bytes); .else -> base.Images.fromBytes(bytes, 100_000_000) }}
+      }).run{ .ok i -> Opts#i; .info _ -> {} }}
     .return{{ .main -> c.get 4; .extension -> c.get 3; .image -> image }};
   }
 ClaimRows:{ #(a: mut Pane, d: Desc): mut Pane -> Block#(

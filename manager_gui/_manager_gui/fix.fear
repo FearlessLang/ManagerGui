@@ -24,7 +24,8 @@ Plans:{
   }
 MoveAll:{ #(plan: Plan): Act -> {s -> Block#
   .if{Plans#(s, plan.project.str).key != (plan.key)} .error{"The files of the fearless project changed after this list was made. Nothing was moved:" | "use Fix again to see the new list."}
-  .return{plan.moves.flow.for(s, {t, m -> Files#t.dataEdit.move(m.from, m.to)})}
+  .do{plan.moves.flow.for(s, {t, m -> Files#t.dataEdit.move(m.from, m.to)})}
+  .return{s.manager.refreshCache}
   }}
 
 Node:{ .path: FsPath; .start: Nat; .name: Str; .kind: Str; .isText: Bool; .time: Str; .kids: List[Node]; }
@@ -72,17 +73,17 @@ Fixes:{
   #(project: FsPath, away: FsPath, nodes: List[Node]): List[Move] -> this.all(project, away, nodes);
   .all(project: FsPath, away: FsPath, nodes: List[Node]): mut List[Move] -> Block#
     .let moves= {base.ELists#[Move]}
-    .do{Block#(this.folder(moves, project, away, nodes, 0, False), Void)}
+    .do{Block#(this.folder(moves, project, away, nodes, 0, 0, False), Void)}
     .return{moves.list};
-  .folder(moves: mut base.EList[Move], project: FsPath, away: FsPath, nodes: List[Node], used: Nat, inHidden: Bool): Bool -> Block#[Bool]
+  .folder(moves: mut base.EList[Move], project: FsPath, away: FsPath, nodes: List[Node], used: Nat, zips: Nat, inHidden: Bool): Bool -> Block#[Bool]
     .let done= {base.ESets#[Str,Str]{::}}
     .var[Bool] empty= {True}
     .do{nodes.flow.for{n -> Block#[Void]
       .let[Bool] hidden= {inHidden || {n.name.startsWith "."}}
       .let[Nat] room= {hidden ? { .then -> 250; .else -> 200 }}
-      .let[Str] name= {n.kind == "other" || {used >= room} ? { .then -> ""; .else -> this.name(done, nodes, n, hidden, room - used, 1) }}
+      .let[Str] name= {n.kind == "other" || {n.kind == "zip" && {zips > 64}} || {used >= room} ? { .then -> ""; .else -> this.name(done, nodes, n, hidden, room - used, 1) }}
       .let inside= {base.ELists#[Move]}
-      .let[Bool] nothingLeft= {n.kind != "file" && {name.isEmpty.not} && {this.folder(inside, project, away, n.kids, used + (name.size) + 1 - (n.kind == "zip" ? { .then -> 4; .else -> 0 }), hidden)}}
+      .let[Bool] nothingLeft= {n.kind != "file" && {name.isEmpty.not} && {this.folder(inside, project, away, n.kids, used + (name.size) + 1 - (n.kind == "zip" ? { .then -> 4; .else -> 0 }), zips + (n.kind == "zip" ? { .then -> 1; .else -> 0 }), hidden)}}
       .if{name.isEmpty || {nothingLeft && {inHidden.not}}} .return{Block#(moves.add(Moves#(n.path, FsPaths.fromBytes(away.bytes ++ (n.path.bytes.subList(project.bytes.size))), n.time)), Void)}
       .do{empty.set False}
       .do{Block#(done.add(this.key(name, hidden)), Void)}
@@ -97,7 +98,8 @@ Fixes:{
     .let[Str] key= {this.key(res, hidden)}
     .let[Nat] taken= {nodes.flow.filter{o -> this.key(o.name, hidden) == key}.size}
     .let[Nat] own= {this.key(n.name, hidden) == key ? { .then -> 1; .else -> 0 }}
-    .if{done.contains key .not && {res == (n.name) || {taken == own}}} .return{res}
+    .let[Bool] isDevice= {Strs.has(NameOk.reserved, res.sub(0, res.indexOf "." .orValue(res.size)).lower)}
+    .if{isDevice.not && {done.contains key .not} && {res == (n.name) || {taken == own}}} .return{res}
     .return{this.name(done, nodes, n, hidden, room, i + 1)};
   .key(name: Str, hidden: Bool): Str -> hidden.not && {name.lower.endsWith ".zip"} ? { .then -> name.lower.sub(0, name.size - 4); .else -> name.lower };
   }
@@ -120,7 +122,7 @@ Names:{
     .let[Str] first= {("x" + (name.sub(0, name.indexOf "." .orValue(name.size)))).trim.lower}
     .let[Bool] isDevice= {(NameOk.reserved ++ (Lists#("conin$", "conout$"))).flow.any{r -> first == ("x" + r)}}
     .let[Str] end= {i == 1 ? { .then -> ""; .else -> "_" + i }}
-    .if{end.size >= room} .return{""}
+    .if{end.size + 1 >= room} .return{""}
     .let[Str] res= {this.cut((isDevice ? { .then -> "_"; .else -> "" }) + name, room - (end.size))}
     .return{(end.isEmpty && {res.endsWith "." || {res.endsWith " "}} ? { .then -> res.sub(0, res.size - 1) + "_"; .else -> res }) + end};
   .ending(low: Str): Str -> Block#[Str]

@@ -85,7 +85,6 @@ StateText:{ #(state: Str): Str -> Block#[Str]
   }
 
 Out:{ .path: Str; .parts: List[UStr]; .dropped: Nat; }
-LastPart:{ #(s: Str): Str -> s.size <= 100000 ? { .then -> s; .else -> s.sub(s.size - 100000, s.size) } }
 Outs:{
   #(path: Str, parts: List[UStr], dropped: Nat): Out -> { .path -> path; .parts -> parts; .dropped -> dropped; };
   .of(outs: List[Out], path: Str): Out -> outs.flow.filter{o -> o.path == path}.getOpt.match{ .some o -> o; .empty -> this#(path, {}, 0) };
@@ -138,11 +137,10 @@ ProjsOf:{
     .return{(named ++ (meta.softList.flow.map{i -> Projs#("", False, i)}.filter{p -> Find#(named, p.path).isEmpty}.list)).flow.sort{p -> p.caption}.list};
   .of(meta: Info, names: Info, busy: Bool): List[Proj] -> names.softMap.flow{name, path -> meta.softList.flow.map{i -> Projs#(name, busy, i)}.filter{p -> p.path == (path.softMsg)}.list}.flatMap{ps -> ps}.list;
   }
-Packages:{ #(m: mut CapManager, name: Str, baseManifest: Opt[Info]): Info -> Block#
-  .let[Info] packages= {m.packages name}
+Packages:{ #(m: mut CapManager, name: Str, packages: Info, baseManifest: Opt[Info]): Info -> Block#
   .let[Info] base= {baseManifest.orLazy{Manifest#(m.packageInfo(name, "base"))}}
   .let[List[Info]] others= {Strs.of(packages.softMap.get "upToDate").flow.map(m.iso, {n, pkg -> Manifest#(n.packageInfo(name, pkg))}).list}
-  .return{(others <+ base <+ packages).info{::}}
+  .return{(others <+ base).info{::}}
   }
 Manifest:{ #(pkg: Info): Info -> Infos.fromStr((pkg.getMap.get "manifest").getMsg) }
 
@@ -175,7 +173,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .var[List[Out]] outs= {{}}
   .var[List[Str]] refused= {{}}
   .var[Opt[Ask]] asked= {{}}
-  .var[Opt[Str]] logText= {{}}
+  .var[Opt[UStr]] logText= {{}}
   .var[Opt[Fill]] filling= {{}}
   .var[Str] typed= {""}
   .var[Nat] ticksToWork= {0}
@@ -317,11 +315,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let[Opt[Info]] base= {baseManifest.get}
       .let[List[Log]] logs= {LogsOf#(sys, sel!.path)}
       .let[Str] tests= {self.tests(sel!, logs)}
-      .let got= {self.query{m -> Packages#(m, name, base)}}
-      .if{got.isEmpty} .return{Descs#("unknown", {}, logs, tests, {}, {})}
+      .let[Opt[Info]] packages= {self.query{m -> m.packages name}}
+      .if{packages.isEmpty} .return{Descs#("unknown", {}, logs, tests, {}, {})}
+      .let[Str] state= {(packages!.getMap.get "state").getMsg}
+      .let got= {self.query{m -> Packages#(m, name, packages!, base)}}
+      .if{got.isEmpty} .return{Descs#(state, {}, logs, tests, {}, {})}
       .let[List[Info]] is= {got!.getList}
-      .do{baseManifest.set(Opts#(is.get 1))}
-      .return{Descs#((is.get 0 .getMap.get "state").getMsg, is.without 0, logs, tests, Strs.of(is.get 0 .softMap.get "upToDate"), self.claims(sel!, is.without 0))};
+      .do{baseManifest.set(Opts#(is.get 0))}
+      .return{Descs#(state, is, logs, tests, Strs.of(packages!.softMap.get "upToDate"), self.claims(sel!, is))};
     mut .claims(p: Proj, manifests: List[Info]): List[Claim] -> Block#[List[Claim]]
       .let[List[Proj]] all= {projs.get}
       .return{sys.try#(sys.iso.self, {t -> Block#
@@ -379,7 +380,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "No" .action{self.back}}.pack, Void)}
       .if{logText.get.isSome} .return{Block#(t
         .button{:: .text "Close" .action{self.back}}
-        .textArea{:: .text(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
+        .uTextArea{:: .uText(logText.get!) .editable(False) .width 920 .height 540}.pack, Void)}
       .if{filling.get.isSome} .return{Block#(t.pane{:: .maxPerLine 1 .centered(False)
         .label{:: .text(filling.get!.caption)}
         .textField{:: .width 920 .height 40 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
@@ -446,9 +447,9 @@ OutputTab:{ #(s: mut Sections, g: mut Gui, p: Proj, out: UStr, area: mut Slot[mu
 Tabs:{ #(s: mut Sections, g: mut Gui, p: Proj, projs: List[Proj], d: Desc): mut Sections -> s
   .section.label{:: .text "Tests"}.and.border{b -> TestsTab#(b .fill, d.tests.split("" |))}
   .section.label{:: .text "Logs"}.and.pane{a -> Rows#(LogRows#(a, g, d.logs))}
-  .section.label{:: .text "Attenuators"}.and.pane{a -> Rows#(AttenuatorRows#(a, g, p, d, Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators"))))}
+  .section.label{:: .text "Attenuators"}.and.pane{a -> Rows#(AttenuatorRows#(a, g, p, d, d.manifests.isEmpty ? { .then -> {}; .else -> Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")) }))}
   .section.label{:: .text "Extensions"}.and.pane{a -> Rows#(ClaimRows#(a, d))}
-  .section.label{:: .text "Data"}.and.pane{a -> Rows#(DataRows#(a, g, p, projs, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts"))))}
+  .section.label{:: .text "Data"}.and.pane{a -> Rows#(DataRows#(a, g, p, projs, d.dataTypes, Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts"))))}
   .section.label{:: .text "Project"}.and.pane{a -> Rows#(a
     .label{:: .text(p.path)}
     .pane{b -> Block#[mut Pane]
@@ -559,12 +560,13 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str]):
     .pack}, Void)}
   }, a)}
 
-DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], types: List[Str]): mut Pane -> Block#(types.flow.for{type -> Block#
+DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, projs: List[Proj], needed: List[Str], types: List[Str]): mut Pane -> Block#(types.flow.for{type -> Block#
   .let mounted= {(p.info.softMap.get "mounts").softMap.opt type}
   .let[List[Str]] data= {projs.flow.filter{d -> d.kind == "data" && {d.name.isEmpty.not}}.map{d -> d.name}.sort{n -> n}.list}
   .return{Block#(a.pane{r -> Block#[mut Pane]
     .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
     .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
-    .return{r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list)}}}.pack}
+    .if{Strs.has(needed, type)} .do{Block#(r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list)}}}, Void)}
+    .return{r.pack}
     }, Void)}
   }, a)}
