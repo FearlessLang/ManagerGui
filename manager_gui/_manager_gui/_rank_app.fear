@@ -68,6 +68,7 @@ Projs:{ #(name: Str, busy: Bool, info: Info): Proj -> { .name -> name; .busy -> 
 Desc:{ .state: Str; .manifests: List[Info]; .logs: List[Log]; .tests: Str; .docs: List[Str]; .claims: List[Claim];
   .mains: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.keys(m.softMap.get "mains")}.list);
   .attenuators: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.of(m.softMap.get "attenuators")}.list);
+  .key: Str -> (Lists#(this.state, this.manifests.flow.map{m -> m.str}.join "", this.logs.flow.map{l -> l.path.str}.join "", this.tests, this.docs.flow.join " ", this.claims.flow.map{c -> c.main + "." + (c.extension)}.join " ")).flow.join "";
   .dataTypes: List[Str] -> Strs.sorted(this.manifests.flow.flatMap{m -> Strs.of(m.softMap.get "dataRead") ++ (Strs.of(m.softMap.get "dataEdit"))}.list);
   }
 Descs:{
@@ -91,6 +92,7 @@ Outs:{
   .with(outs: List[Out], o: Out): List[Out] -> outs.flow.filter{e -> e.path != (o.path)}.list ++ (Lists#o);
   .last(o: Out): Out -> Block#
     .var size= {o.parts.flow.map{t -> t.size}.sum 0}
+    .if{size.get < 200000} .return{o}
     .var i= {0}
     .loop{size.get < (100000 + (o.parts.get(i.get).size)) ? {
       .then -> base.Break#;
@@ -190,6 +192,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
   .let marks= {base.ELists#[mut Mark]}
   .var[mut Slot[mut UTextArea]] area= {Slots#[mut UTextArea]}
   .var[Out] shown= {Outs#("", {}, 0)}
+  .var[Str] shownKey= {""}
   .return{mut GuiState: Gui{'self
     .started -> Block#(self.listen, self.refresh);
     .closed -> Block#
@@ -268,7 +271,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .if{self.inDialog} .return{Void}
       .return{self.project};
     mut .mark: Void -> Block#(marks.removeIf{m -> Block#(m#(selected.get), False)}, Void);
-    .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), area.set(Slots#[mut UTextArea]), self.render);
+    .clear path -> Block#(outs.set(Outs.with(outs.get, Outs#(path, {}, 0))), area.set(Slots#[mut UTextArea]), shownKey.set "", self.render);
     .showLog log -> self.read(log).run{
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
       .info e -> self.refuse(ErrText#e);
@@ -409,11 +412,14 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{Block#(marks.clear, Tiles#(w, self, projs.get, pictures.get, marks, 0), self.mark)}
       .return{self.project};
     mut .noProject(keep: Nat): Void -> Block#
-      .do{Block#(header!.clear, NoSections#(tabs!, keep))}
+      .do{Block#(header!.clear, NoSections#(tabs!, keep), shownKey.set "")}
       .if{keep == 0} .do{area.set(Slots#[mut UTextArea])}
       .return{Void};
     mut .project: Void -> Block#
       .let sel= {self.selectedProj}
+      .let[Bool] compiling= {followers.any{f -> f.path == (selected.get) && {f.compiling.get}}}
+      .let[Str] key= {selected.get + (compiling.str) + (desc.get.key) + (projs.get.flow.map{p -> p.path == (selected.get) ? { .then -> p.caption + (p.info.str); .else -> p.kind == "data" ? { .then -> p.name; .else -> "" } }}.join " ")}
+      .if{key == (shownKey.get)} .return{Void}
       .let[Nat] keep= {sel.isSome && {sel!.name.isEmpty.not && {area.get.isFull && {shown.get.path == (selected.get)}}} ? { .then -> 1; .else -> 0 }}
       .do{self.noProject keep}
       .if{sel.isEmpty} .return{Void}
@@ -425,10 +431,11 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .button{:: .text "Forget" .action{self.send{m -> m.forgetPath(FsPaths.fromStr(sel!.path))}}}
         .button{:: .text "Fix" .action{self.fix(sel!.path)}}
         .width 300, Void)}
-      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (followers.any{f -> f.path == (sel!.path) && {f.compiling.get}} ? { .then -> "compiling"; .else -> StateText#(desc.get.state) }))}, self, sel!, desc.get)
+      .do{Block#(MainButton#(header!.label{:: .text(sel!.caption + ", " + (compiling ? { .then -> "compiling"; .else -> StateText#(desc.get.state) }))}, self, sel!, desc.get)
         .button{b -> b .text "Documentation" .action{b.openMenu{mm -> DocItems#(mm, self, sel!, desc.get.docs)}}}
         .width 300, Void)}
       .if{keep == 0} .do{Block#(shown.set(Outs.of(outs.get, selected.get)), OutputTab#(tabs!, self, sel!, Outs.text(shown.get.parts), area.get), Void)}
+      .do{shownKey.set key}
       .return{Block#(Tabs#(tabs!, self, sel!, projs.get, desc.get).expand(openTab.get), Void)};
     }}
   }

@@ -12,7 +12,7 @@ Place:{
   .visible(s: mut System, folder: Str): List[FsPath] -> Files#s.dataRead.list(FsPaths.fromStr folder).flow.filter{f -> LogText.fileName f .startsWith "." .not}.list;
   .zip(s: mut System, folder: Str): Opt[FsPath] -> Block#[Opt[FsPath]]
     .let all= {this.visible(s, folder)}
-    .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"}} .return{Opts#(all.get 0)}
+    .if{all.size == 1 && {LogText.fileName(all.get 0).endsWith ".zip"} && {(Files#s.dataRead.info(all.get 0).getMap.get "kind").getMsg == "file"}} .return{Opts#(all.get 0)}
     .return{{}};
   .exists(s: mut System, path: FsPath): Bool -> s.try#(s.iso.self, {t -> Block#
     .openIso u = t
@@ -31,6 +31,8 @@ NewProject:{ #(projs: List[Proj]): Fill -> {
   .doing -> "Making the fearless project ";
   .run(s, name) -> Block#
     .if{NameOk#name .not} .error{(name.escape) + " is not the name of a fearless project:" | `a name has 1 to 191 characters, and each one is a lowercase letter, a digit or "_";` | "a name does not start with a digit, and is not a name that Windows reserves, as con, nul or com1."}
+    .let[Opt[Proj]] same= {projs.flow.filter{p -> p.name == name}.first}
+    .if{same.isSome} .error{"The fearless project" | (same!.path) | "already has the name " + name + "."}
     .let folder= {PicturesOf.inside(Place.parent(Place.gui projs), name)}
     .if{Place.exists(s, folder)} .error{"The folder" | (folder.str) | "already exists."}
     .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, name + ".fearless"), {})}
@@ -51,7 +53,7 @@ ImportZip:{ #(projs: List[Proj], sel: Opt[Proj]): Fill -> {
   }}
 ImportApp:{ #(s: mut System, place: Str, name: Str, file: Str, content: List[Byte]): Void -> Block#
   .let folder= {PicturesOf.inside(place, name)}
-  .if{Place.exists(s, folder) && {(Place.visible(s, folder.str).flow.map{f -> LogText.fileName f}.join "/") != file}} .error{"The folder" | (folder.str) | "already exists, and holds more than the file " + file + "."}
+  .if{Place.exists(s, folder) && {Place.visible(s, folder.str).flow.any{f -> LogText.fileName f != file}}} .error{"The folder" | (folder.str) | "already exists, and holds more than the file " + file + "."}
   .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(folder.str, file), content)}
   .return{s.manager.register folder}
   }
