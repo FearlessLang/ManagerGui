@@ -489,7 +489,7 @@ Files:{ #(s: mut System): mut base.WholeFsAccessInsteadOf -> s.try#(s.nonPortabl
   }}
 StdLib:{ #(s: mut System, gui: Str, path: Str): FsPath -> PicturesOf.inside(Place.parent(Place.parent gui), (s.try#(s.nonPortable.iso.self, {n -> n.windows.iso.self}).run{
   .ok _ -> "programs/app";
-  .info _ -> s.try#(s.nonPortable.iso.self, {n -> n.linux.iso.self}).run{ .ok _ -> "programs/lib/app"; .info _ -> "programs.app/Contents/app"; };
+  .info _ -> s.try#(s.nonPortable.iso.self, {n -> n.linux.iso.self}).run{ .ok _ -> "programs/lib/app"; .info _ -> "Fearless.app/Contents/app"; };
   }) + "/stdLib/" + path)}
 Pic:{ .path: Str; .version: Nat; .text: UStr; .image: Image; }
 Pics:{ #(path: Str, version: Nat, text: UStr, image: Image): Pic -> { .path -> path; .version -> version; .text -> text; .image -> image; } }
