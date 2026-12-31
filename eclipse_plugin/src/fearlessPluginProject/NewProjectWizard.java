@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.wizard.Wizard;
 import org.eclipse.jface.wizard.WizardPage;
@@ -189,8 +188,8 @@ ShowFiles: {#(at: mut CapInputCursor, lines: mut Pane): Void -> at#.match{
     private Optional<String> problem(){
       if (folder.getText().isBlank()){ return Optional.of("Choose the folder or the zip file of the project."); }
       var f= at();
-      var workspace= ResourcesPlugin.getWorkspace().getRoot().getLocation().toFile().toPath();
-      if (touch(f, workspace)){ return Optional.of("\""+f+"\" and the Eclipse workspace \""+workspace+"\" are inside one another: Eclipse lists no such project."); }
+      var touching= FearlessWatcher.touching(f);
+      if (touching.isPresent()){ return touching; }
       var touched= FearlessWatcher.live().values().stream().map(ManagerLink.Project::folder).filter(p -> touch(f, p)).findFirst();
       try{
         var fresh= !Files.exists(f) || (Files.isDirectory(f) && empty(f));
