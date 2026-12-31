@@ -29,14 +29,15 @@ import suggest.Api;
 
 /// The manager this plugin was connected to.
 /// manager.info, next to the plugins folder holding this plugin, names the program fearlessMessage
-/// and the folder of the compiled standard library. The plugin reads the .fearless_out folder of each project, and
+/// and the folder of the compiled standard library, with paths that start from the folder of manager.info. The plugin reads the .fearless_out folder of each project, and
 /// talks with the manager by running fearlessMessage with one Message (see designs/manager in ZeroToHero).
 public final class ManagerLink{
   public record Project(Path folder, String kind){}
   record Answer(boolean applied, String text){}
-  private static final Map<String,Object> link= Info.parse(FileLocator.getBundleFileLocation(FrameworkUtil.getBundle(ManagerLink.class)).orElseThrow().toPath().getParent().resolveSibling("manager.info"));
-  private static final Path fearlessMessage= path(link.get("fearlessMessage"));
-  static final Path baseCache= path(link.get("baseCache"));
+  private static final Path info= FileLocator.getBundleFileLocation(FrameworkUtil.getBundle(ManagerLink.class)).orElseThrow().toPath().getParent().resolveSibling("manager.info");
+  private static final Path fearlessMessage= named("fearlessMessage");
+  static final Path baseCache= named("baseCache");
+  private static Path named(String key){ return info.resolveSibling((String)Info.parse(info).get(key)).normalize(); }
   static final ExecutorService sends= Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
   /// the registered projects, by name: a project forgotten or changed after the answer of Names is as Metadata says
   static Map<String,Project> projects(){
