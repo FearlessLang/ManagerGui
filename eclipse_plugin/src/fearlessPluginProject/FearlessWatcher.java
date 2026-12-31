@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.eclipse.core.resources.IMarker;
@@ -117,9 +118,8 @@ public final class FearlessWatcher extends Job implements IStartup{
     MainButton.lookSoon();
   }
   private static String problem(IWorkspaceRoot root, Map<String,ManagerLink.Project> next){
-    var workspace= real(root.getLocation().toFile().toPath());
-    var around= next.values().stream().map(ManagerLink.Project::folder).filter(f -> f.startsWith(workspace) || workspace.startsWith(f)).findFirst();
-    if (around.isPresent()){ return "The Eclipse workspace \""+workspace+"\" and the Fearless project \""+around.get()+"\" are inside one another: the list of the Fearless projects does not change until the workspace is outside every Fearless project folder."; }
+    var touching= next.values().stream().map(ManagerLink.Project::folder).flatMap(f -> touching(f).stream()).findFirst();
+    if (touching.isPresent()){ return touching.get()+"\nUntil that project or the workspace is somewhere else, the list of the Fearless projects does not change."; }
     var other= next.keySet().stream().map(FearlessWatcher::mirror).filter(p -> p.exists() && !Nature.marks(p)).findFirst();
     return other.map(p -> "The workspace has a project named \""+p.getName()+"\" that is not the mirror of the Fearless project \""+alias(p)+"\": rename it or delete it.").orElse("");
   }
@@ -147,6 +147,14 @@ public final class FearlessWatcher extends Job implements IStartup{
     //after Eclipse restarts, the mirror names a folder that does not exist.
     var location= new Path(p.folder().toString());
     if (!location.equals(src.getLocation())){ src.createLink(location, IResource.REPLACE|IResource.ALLOW_MISSING_LOCAL, monitor); }
+  }
+  static Optional<String> touching(java.nio.file.Path folder){
+    var workspace= real(ResourcesPlugin.getWorkspace().getRoot().getLocation().toFile().toPath());
+    if (!touchesMirrors(workspace, folder)){ return Optional.empty(); }
+    return Optional.of("The folder \""+folder+"\" holds the Eclipse workspace \""+workspace+"\", or is in a folder of that workspace with a name that starts with \""+mirrorPrefix+"\": Eclipse can not list a Fearless project there.");
+  }
+  static boolean touchesMirrors(java.nio.file.Path workspace, java.nio.file.Path folder){
+    return workspace.startsWith(folder) || (folder.startsWith(workspace) && folder.getName(workspace.getNameCount()).toString().startsWith(mirrorPrefix));
   }
   private static java.nio.file.Path real(java.nio.file.Path p){
     try{ return p.toRealPath(); }
