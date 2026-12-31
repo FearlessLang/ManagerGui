@@ -23,9 +23,10 @@ public final class Nature implements IProjectNature{
   @Override public IProject getProject(){ return project; }
   @Override public void setProject(IProject project){ this.project = project; }
   /// Eclipse tells the nature only of an open project: the file .project tells the nature of a closed one.
+  /// While another thread makes or deletes a project, that project can exist with no file .project: the event at the end of that change asks again.
   public static boolean marks(IProject project){
     if (!project.exists()){ return false; }
     try{ return project.isOpen() ? project.hasNature(id) : List.of(project.getWorkspace().loadProjectDescription(project.getLocation().append(".project")).getNatureIds()).contains(id); }
-    catch (CoreException e){ throw new IllegalStateException(e); }
+    catch (CoreException e){ return false; }
   }
 }
