@@ -1,0 +1,17 @@
+ConnectEclipse:{
+  #(s: mut System, projs: List[Proj]): Opt[Str] -> s.nonPortable.desk.pick(Lists#"app").match{
+    .empty -> {};
+    .some picked -> Opts#(this.connect(s, projs, picked));
+    };
+  .connect(s: mut System, projs: List[Proj], picked: FsPath): Str -> Block#
+    .let[Opt[FsPath]] eclipse= {this.eclipse(s, picked)}
+    .if{eclipse.isEmpty} .error{"No Eclipse is in the folder" | (picked.str) | "The folder of Eclipse holds the program eclipse and the folder plugins."}
+    .do{Files#s.dataEdit.writeBytes(PicturesOf.inside(eclipse!.str, "dropins/fearless.link"), ("path=" + (this.escaped(PicturesOf.inside(Place.parent(Place.parent(Place.gui projs)), "eclipse_plugin"))) |).u.utf8)}
+    .return{"Eclipse is connected:" | (eclipse!.str) | "Start that Eclipse again, then choose Window, Perspective, Open Perspective, Other, Fearless."};
+  .eclipse(s: mut System, picked: FsPath): Opt[FsPath] -> (Lists#picked ++ (Lists#("eclipse", "Contents/Eclipse").flow.map{in -> PicturesOf.inside(picked.str, in)}.list))
+    .flow.map(s.iso, {t, f -> Place.exists(t, PicturesOf.inside(f.str, ".eclipseproduct")) ? { .then -> Opts#f; .else -> {} }}).list.flow.filter{f -> f.isSome}.map{f -> f!}.first;
+  .escaped(p: FsPath): Str -> Block#
+    .let[List[Byte]] units= {p.bytes.get 0 == (47.getByte) ? { .then -> PicturesOf.text(p.bytes).utf16Le; .else -> p.bytes }}
+    .return{(0 =~~ (units.size.getTruncDiv 2)).seqFlow.map{i -> "\u" + (this.hex(units.get(i * 2 + 1))) + (this.hex(units.get(i * 2)))}.join ""};
+  .hex(b: Byte): Str -> b.size1UStr.scalarHex.sub(2, 4);
+  }
