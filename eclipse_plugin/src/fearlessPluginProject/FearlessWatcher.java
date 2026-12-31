@@ -41,6 +41,8 @@ public final class FearlessWatcher extends Job implements IStartup{
   static final String srcName= "src";
   static final String mirrorPrefix= "fearless_";
   static IProject mirror(String alias){ return ResourcesPlugin.getWorkspace().getRoot().getProject(mirrorPrefix+alias); }
+  /// where a new file or folder goes when r is selected: a mirrored project stands for the folder of its Fearless project
+  static IResource place(IResource r){ return r instanceof IProject p && Nature.marks(p) ? p.getFolder(srcName) : r; }
   static String alias(IProject p){ return p.getName().startsWith(mirrorPrefix) ? p.getName().substring(mirrorPrefix.length()) : ""; }
   private static final String problemType= "fearlessPluginProject.problem";
   private static final Pattern at= Pattern.compile("(?m)^In file: fear:/(\\S+)\\n(?:.*\\n)*?(\\d+)\\| .*\\n *\\| [ ^~-]*\\^");
