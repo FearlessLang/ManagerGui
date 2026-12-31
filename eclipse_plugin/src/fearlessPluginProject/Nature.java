@@ -1,5 +1,7 @@
 package fearlessPluginProject;
 
+import java.util.List;
+
 import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectNature;
@@ -20,8 +22,10 @@ public final class Nature implements IProjectNature{
   @Override public void deconfigure(){}
   @Override public IProject getProject(){ return project; }
   @Override public void setProject(IProject project){ this.project = project; }
+  /// Eclipse tells the nature only of an open project: the file .project tells the nature of a closed one.
   public static boolean marks(IProject project){
-    try{ return project.isAccessible() && project.hasNature(id); }
+    if (!project.exists()){ return false; }
+    try{ return project.isOpen() ? project.hasNature(id) : List.of(project.getWorkspace().loadProjectDescription(project.getLocation().append(".project")).getNatureIds()).contains(id); }
     catch (CoreException e){ throw new IllegalStateException(e); }
   }
 }

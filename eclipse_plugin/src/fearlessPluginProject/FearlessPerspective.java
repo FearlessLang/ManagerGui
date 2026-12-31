@@ -24,7 +24,7 @@ public final class FearlessPerspective implements IPerspectiveFactory{
   public static final String explorer= "fearlessPluginProject.explorer";
   private static final String junitView= "org.eclipse.jdt.junit.ResultView";
   private static final List<String> hidden= List.of("org.eclipse.debug.ui.launchActionSet", "org.eclipse.ui.externaltools.ExternalToolsSet");
-  static void hideRunAndDebug(){
+  static void watch(){
     var workbench= PlatformUI.getWorkbench();
     workbench.getDisplay().asyncExec(() -> {
       Stream.of(workbench.getWorkbenchWindows()).forEach(FearlessPerspective::watch);
@@ -38,12 +38,14 @@ public final class FearlessPerspective implements IPerspectiveFactory{
   }
   private static void watch(IWorkbenchWindow w){
     w.addPerspectiveListener(new PerspectiveAdapter(){
-      @Override public void perspectiveActivated(IWorkbenchPage page, IPerspectiveDescriptor p){ hide(page, p); }
+      @Override public void perspectiveActivated(IWorkbenchPage page, IPerspectiveDescriptor p){ opened(page, p); }
     });
-    Optional.ofNullable(w.getActivePage()).ifPresent(page -> hide(page, page.getPerspective()));
+    Optional.ofNullable(w.getActivePage()).ifPresent(page -> opened(page, page.getPerspective()));
   }
-  private static void hide(IWorkbenchPage page, IPerspectiveDescriptor p){
-    if (p != null && p.getId().equals(id)){ hidden.forEach(page::hideActionSet); }
+  private static void opened(IWorkbenchPage page, IPerspectiveDescriptor p){
+    if (p == null || !p.getId().equals(id)){ return; }
+    hidden.forEach(page::hideActionSet);
+    FearlessWatcher.opened();
   }
   @Override public void createInitialLayout(IPageLayout layout){
     var editorArea= layout.getEditorArea();

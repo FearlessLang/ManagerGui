@@ -3,75 +3,69 @@ package fearlessPluginProject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 import org.eclipse.core.runtime.FileLocator;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.ui.statushandlers.StatusManager;
 import org.osgi.framework.FrameworkUtil;
 
 import suggest.Api;
 
-/// The manager this plugin was connected to (see controller.Eclipse in Controllers).
-/// manager.info, next to the plugins folder holding this plugin, names the manager program,
-/// the manager folder and the compiled standard library. The plugin reads projects.info of
-/// the manager folder and the .fearless_out folder of each project, and commands the manager
-/// by running the manager program with a call: FearlessCommand<Verb> and the arguments of the verb, separated by spaces.
+/// The manager this plugin was connected to.
+/// manager.info, next to the plugins folder holding this plugin, names the program fearlessMessage
+/// and the folder of the compiled standard library. The plugin reads the .fearless_out folder of each project, and
+/// talks with the manager by running fearlessMessage with one Message (see designs/manager in ZeroToHero).
 public final class ManagerLink{
-  public record Project(Path folder, String kind, List<String> mains){}
+  public record Project(Path folder, String kind){}
+  record Answer(boolean applied, String text){}
   private static final Map<String,Object> link= Info.parse(FileLocator.getBundleFileLocation(FrameworkUtil.getBundle(ManagerLink.class)).orElseThrow().toPath().getParent().resolveSibling("manager.info"));
-  private static final Path launcher= path(link.get("launcher"));
-  static final Path manager= path(link.get("manager"));
+  private static final Path fearlessMessage= path(link.get("fearlessMessage"));
   static final Path baseCache= path(link.get("baseCache"));
+  static final ExecutorService sends= Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
+  /// the registered projects, by name: a project forgotten or changed after the answer of Names is as Metadata says
   static Map<String,Project> projects(){
-    var res= new LinkedHashMap<String,Project>();
-    Info.lst(Info.parse(manager.resolve("projects.info")).get("projects")).stream().map(p -> project(Info.obj(p))).forEach(p -> marker(p.folder()).ifPresent(name -> res.putIfAbsent(name, p)));
-    return res;
+    var names= Info.obj(Info.parse("the answer of Names", applied("Names")));
+    var kinds= Info.lst(Info.parse("the answer of Metadata", applied("Metadata"))).stream().map(Info::obj).collect(Collectors.toMap(p -> path(p.get("path")), p -> (String)p.get("kind")));
+    return Stream.of("available", "busy").flatMap(k -> Info.obj(names.get(k)).entrySet().stream()).filter(e -> kinds.containsKey(path(e.getValue())))
+      .collect(Collectors.toMap(Map.Entry::getKey, e -> new Project(path(e.getValue()), kinds.get(path(e.getValue())))));
   }
-  private static Optional<String> marker(Path folder){
-    if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(folder)){ return Optional.empty(); }
-    try (var files= Files.list(folder)){ return files.filter(p -> p.getFileName().toString().endsWith(".fearless") && !p.getFileName().toString().startsWith(".") && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).map(p -> p.getFileName().toString()).sorted().findFirst().map(n -> n.substring(0, n.length()-".fearless".length())); }
-    catch (NoSuchFileException e){ return Optional.empty(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
-  private static Project project(Map<String,Object> o){
-    var mains= o.containsKey("mains") ? Info.lst(o.get("mains")).stream().map(m -> (String)m).toList() : List.<String>of();
-    return new Project(path(o.get("path")), (String)o.get("kind"), mains);
+  static boolean upToDate(String alias){
+    var a= ask("Packages Name("+alias+")");
+    return a.applied() && Info.obj(Info.parse("the answer of Packages", a.text())).get("state").equals("upToDate");
   }
   static Path out(Path folder){ return folder.resolve(".fearless_out"); }
   static List<String> mains(Path folder){
-    return jsons(out(folder)).flatMap(f -> present(f).stream()).flatMap(json -> Info.obj(Info.parse(json.getKey().toString(), Api.parse(json.getValue()).manifest()).get("mains")).keySet().stream()).toList();
+    return infos(out(folder)).flatMap(f -> present(f).stream()).flatMap(info -> Info.obj(Info.obj(Info.parse(info.getKey().toString(), Api.parse(info.getValue()).manifest())).get("mains")).keySet().stream()).toList();
   }
-  static Stream<Path> jsons(Path out){
+  static Stream<Path> infos(Path out){ return files(out, ".info"); }
+  static boolean unfinished(Path out){ return files(out, ".unfinished").findAny().isPresent(); }
+  private static Stream<Path> files(Path out, String end){
     if (!Files.isDirectory(out)){ return Stream.of(); }
-    try (var files= Files.list(out)){ return files.filter(p -> p.getFileName().toString().endsWith(".json") && p.getFileName().toString().startsWith("_")).sorted().toList().stream(); }
+    try (var files= Files.list(out)){ return files.filter(p -> p.getFileName().toString().endsWith(end) && p.getFileName().toString().startsWith("_")).sorted().toList().stream(); }
     catch (NoSuchFileException e){ return Stream.of(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  /// the error of error.txt, while error.txt is not a stale error file (see EclipseDesign)
+  /// the error of the last compile, while no file of the project changed after the start of that compile
   static Optional<String> error(Path folder){
-    var file= out(folder).resolve("error.txt");
-    var time= stamp(file);
-    if (time.isEmpty() || stale(folder, time.get())){ return Optional.empty(); }
-    return present(file).map(Map.Entry::getValue);
+    var start= stamp(out(folder).resolve("compile_start.txt"));
+    if (start.isEmpty() || changed(folder, start.get())){ return Optional.empty(); }
+    return present(out(folder).resolve("last_compile_result.txt")).map(Map.Entry::getValue).filter(t -> !t.startsWith("Accepted ")).map(t -> t.substring(t.indexOf('\n')+1));
   }
   /// the file and its text; none for a file that the manager deleted meanwhile (a compilation, a DeleteCache)
   private static Optional<Map.Entry<Path,String>> present(Path file){
@@ -79,40 +73,28 @@ public final class ManagerLink{
     catch (NoSuchFileException e){ return Optional.empty(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  private static boolean stale(Path folder, long time){
-    var now= System.currentTimeMillis();
-    var config= folder.resolve(".config");
-    var icon= config.resolve("icon");
+  private static boolean changed(Path folder, long time){
     var res= new boolean[]{false};
     var visitor= new SimpleFileVisitor<Path>(){
-      FileVisitResult seen(BasicFileAttributes a){
-        var t= a.lastModifiedTime().toMillis();
-        res[0] = t > time && t <= now;
+      private FileVisitResult seen(BasicFileAttributes a){
+        res[0] = a.lastModifiedTime().toMillis() > time;
         return res[0] ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
       }
-      @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes a){
-        if (!visible(folder, dir) && !dir.equals(config) && !dir.equals(icon)){ return FileVisitResult.SKIP_SUBTREE; }
-        return seen(a);
-      }
-      @Override public FileVisitResult visitFile(Path file, BasicFileAttributes a){
-        if (!visible(folder, file) && !file.getParent().equals(icon)){ return FileVisitResult.CONTINUE; }
-        return seen(a);
-      }
+      private boolean hidden(Path p){ return !p.equals(folder) && p.getFileName().toString().startsWith("."); }
+      @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes a){ return hidden(dir) ? FileVisitResult.SKIP_SUBTREE : seen(a); }
+      @Override public FileVisitResult visitFile(Path file, BasicFileAttributes a){ return hidden(file) ? FileVisitResult.CONTINUE : seen(a); }
       @Override public FileVisitResult visitFileFailed(Path file, IOException e){ return FileVisitResult.CONTINUE; }
     };
     try{ Files.walkFileTree(folder, visitor); }
     catch (IOException e){ throw new UncheckedIOException(e); }
     return res[0];
   }
-  private static boolean visible(Path folder, Path p){
-    return StreamSupport.stream(folder.relativize(p).spliterator(), false).noneMatch(n -> n.toString().startsWith("."));
-  }
   private static Optional<Long> stamp(Path file){
     try{ return Optional.of(Files.getLastModifiedTime(file).toMillis()); }
     catch (NoSuchFileException e){ return Optional.empty(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  //As controller.TaggedText: the bytes of a name on Linux and macOS are the ones its file URI escapes.
+  //As manager.TaggedText: the bytes of a name on Linux and macOS are the ones its file URI escapes.
   static String pathArg(Path path){
     var text= path.toString();
     if (!Info.windows){ return "Base16:"+HexFormat.of().withUpperCase().formatHex(uriBytes(path.toAbsolutePath().toUri().getRawPath())); }
@@ -130,30 +112,41 @@ public final class ManagerLink{
     var bytes= res.toByteArray();
     return bytes.length > 1 && bytes[bytes.length-1] == '/' ? Arrays.copyOf(bytes, bytes.length-1) : bytes;
   }
-  private static Path path(Object text){ return Info.taggedPath(text); }
-  private static final ExecutorService sends= Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
-  static void send(String verb, String... args){
-    var cmd= List.of(launcher.toString(), Stream.concat(Stream.of("FearlessCommand"+verb), Stream.of(args)).collect(Collectors.joining(" ")));
-    sends.execute(() -> run(cmd));
-  }
-  /// Runs the manager program with the call of the verb and its arguments, and waits for the end of that run, at most 10 seconds:
-  /// a run that becomes the 'single' manager does not end, and it has written its message files before taking instance.lock.
-  private static void run(List<String> cmd){
-    try{ new ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().waitFor(10, TimeUnit.SECONDS); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-    catch (InterruptedException e){ Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
-  }
   static String read(Path file){
     try{ return Files.readString(file); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  static String lines(Path file){
+  private static Path path(Object text){ return Info.taggedPath(text); }
+  /// a run of fearlessMessage whose answer goes on: it ends with Eclipse at the latest
+  static Process start(String message){
     try{
-      var bytes= Files.readAllBytes(file);
-      var end= bytes.length;
-      while (end > 0 && bytes[end-1] != '\n'){ end -= 1; }
-      return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, end)).toString();
+      var res= new ProcessBuilder(fearlessMessage.toString(), message).start();
+      Runtime.getRuntime().addShutdownHook(new Thread(res::destroy));
+      return res;
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
+  static Answer ask(String message){
+    try{
+      var process= new ProcessBuilder(fearlessMessage.toString(), message).start();
+      var answers= new Answers(process.getInputStream());
+      var first= answers.next();
+      if (first == null){ return new Answer(false, "The Fearless manager gave no answer to "+message+"\n"+new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8)); }
+      return new Answer(first.is("Applied"), answers.rest());
+    }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
+  private static String applied(String message){
+    var res= ask(message);
+    if (!res.applied()){ throw new IllegalStateException(res.text()); }
+    return res.text();
+  }
+  /// Sends the messages in order, up to the first one that the manager refuses: the reason is shown.
+  static void send(String... messages){ sends.execute(() -> accepted(messages)); }
+  static boolean accepted(String... messages){ return Stream.of(messages).map(ManagerLink::ask).allMatch(ManagerLink::shown); }
+  private static boolean shown(Answer a){
+    if (!a.applied()){ show(a.text()); }
+    return a.applied();
+  }
+  static void show(String error){ StatusManager.getManager().handle(Status.error(error), StatusManager.SHOW|StatusManager.LOG); }
 }

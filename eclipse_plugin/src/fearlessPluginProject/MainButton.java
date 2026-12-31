@@ -1,13 +1,11 @@
 package fearlessPluginProject;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,20 +29,22 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.commands.IElementUpdater;
-import org.eclipse.ui.dialogs.ListSelectionDialog;
+import org.eclipse.ui.dialogs.ListDialog;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.menus.UIElement;
 
-import suggest.Cached;
-
 public final class MainButton extends AbstractHandler implements IElementUpdater{
   static final String id= "fearlessPluginProject.main";
-  enum Action{ check, compile, run }
-  record State(Action action, List<String> mains, List<String> selected){}
+  enum Action{ none, compile, run }
+  record State(Action action, List<String> mains){}
   private static volatile Map<String,State> found= Map.of();
+  private static final Map<IWorkbenchWindow,String> targets= new ConcurrentHashMap<>();
+  private static final Map<String,String> lastMain= new ConcurrentHashMap<>();
   private final Set<IWorkbenchWindow> watched= new HashSet<>();
-  static void look(Map<String,ManagerLink.Project> projects){
-    var next= projects.keySet().stream().collect(Collectors.toMap(a -> a, a -> of(a, projects)));
+  static void lookSoon(){ ManagerLink.sends.execute(MainButton::look); }
+  private static void look(){
+    var live= FearlessWatcher.live();
+    var next= targets.values().stream().distinct().filter(live::containsKey).collect(Collectors.toMap(a -> a, a -> of(a, live.get(a))));
     if (next.equals(found)){ return; }
     found = Map.copyOf(next);
     refresh();
@@ -56,55 +56,56 @@ public final class MainButton extends AbstractHandler implements IElementUpdater
       workbench.getService(IEventBroker.class).post(UIEvents.REQUEST_ENABLEMENT_UPDATE_TOPIC, UIEvents.ALL_ELEMENT_ID);
     });
   }
-  static State of(String alias, Map<String,ManagerLink.Project> projects){
-    var p= projects.get(alias);
-    var action= action(alias, p);
-    if (action != Action.run){ return new State(action, List.of(), List.of()); }
-    var all= ManagerLink.mains(p.folder());
-    return new State(action, all, all.stream().filter(p.mains()::contains).toList());
+  private static State of(String alias, ManagerLink.Project p){
+    if (p.kind().equals("idle")){ return new State(Action.none, List.of()); }
+    if (!ManagerLink.upToDate(alias)){ return new State(Action.compile, List.of()); }
+    return p.kind().equals("code") ? new State(Action.run, ManagerLink.mains(p.folder())) : new State(Action.none, List.of());
   }
   @Override public Object execute(ExecutionEvent event){
     var alias= target(HandlerUtil.getActiveWorkbenchWindow(event)).orElseThrow();
-    if (Follow.followed().filter(f -> !f.compile && f.alias.equals(alias)).isPresent()){ ManagerLink.send("Terminate", alias); return null; }
-    var s= of(alias, ManagerLink.projects());
-    switch (s.action()){
-      case check -> ManagerLink.send("Check", alias);
-      case compile -> Follow.compile(alias);
-      case run -> (s.mains().size() == 1 ? Optional.of(s.mains()) : chosen(s, HandlerUtil.getActiveShell(event))).ifPresent(ms -> Follow.run(alias, ms));
-    }
+    if (runs(alias)){ ManagerLink.send("Terminate Name("+alias+")"); return null; }
+    var s= found.get(alias);
+    if (s.action() == Action.compile){ Follow.compile(alias); return null; }
+    (s.mains().size() == 1 ? Optional.of(s.mains().getFirst()) : chosen(alias, s, HandlerUtil.getActiveShell(event))).ifPresent(m -> Follow.run(alias, m));
     return null;
   }
-  /// The mains checked in the dialog; none when the dialog is cancelled.
-  private static Optional<List<String>> chosen(State s, Shell shell){
-    var dialog= ListSelectionDialog.of(s.mains()).contentProvider(ArrayContentProvider.getInstance()).labelProvider(new LabelProvider()).title("Fearless").message("Mains to run:").create(shell);
-    dialog.setInitialElementSelections(s.selected());
+  private static boolean runs(String alias){ return Follow.followed().filter(f -> !f.compile && f.alias.equals(alias)).isPresent(); }
+  /// The main selected in the dialog; none when the dialog is cancelled.
+  private static Optional<String> chosen(String alias, State s, Shell shell){
+    var dialog= new ListDialog(shell);
+    dialog.setContentProvider(ArrayContentProvider.getInstance());
+    dialog.setLabelProvider(new LabelProvider());
+    dialog.setTitle("Fearless");
+    dialog.setMessage("Main to run:");
+    dialog.setInput(s.mains());
+    dialog.setInitialSelections(lastMain.getOrDefault(alias, s.mains().getFirst()));
     if (dialog.open() != Window.OK){ return Optional.empty(); }
-    return Optional.of(Stream.of(dialog.getResult()).map(m -> (String)m).toList());
+    var res= Stream.of(dialog.getResult()).map(m -> (String)m).findFirst();
+    res.ifPresent(m -> lastMain.put(alias, m));
+    return res;
   }
   @Override public void setEnabled(Object context){
     var window= ((IEvaluationContext)context).getVariable(ISources.ACTIVE_WORKBENCH_WINDOW_NAME);
     setBaseEnabled(window instanceof IWorkbenchWindow w && target(w).filter(MainButton::pressable).isPresent());
   }
   private static boolean pressable(String alias){
-    var followed= Follow.followed();
+    if (Follow.followed().isPresent()){ return runs(alias); }
     var s= found.get(alias);
-    if (followed.isPresent() && followed.get().alias.equals(alias)){ return !followed.get().compile; }
-    if (followed.isPresent()){ return s.action() == Action.check; }
-    return s.action() != Action.run || !s.mains().isEmpty();
+    return s != null && (s.action() == Action.compile || !s.mains().isEmpty());
   }
   @Override public void updateElement(UIElement element, @SuppressWarnings("rawtypes") Map parameters){
     var window= element.getServiceLocator().getService(IWorkbenchWindow.class);
     if (watched.add(window)){ window.getSelectionService().addPostSelectionListener((part, selection) -> refresh()); }
     var alias= target(window);
-    var terminate= alias.isPresent() && Follow.followed().filter(f -> !f.compile && f.alias.equals(alias.get())).isPresent();
-    var s= alias.map(found::get).orElse(new State(Action.run, List.of(), List.of()));
+    if (alias.isPresent() && !alias.get().equals(targets.put(window, alias.get()))){ lookSoon(); }
+    var terminate= alias.filter(MainButton::runs).isPresent();
+    var s= alias.map(found::get).orElse(new State(Action.none, List.of()));
     var icon= terminate ? List.of("org.eclipse.debug.ui", "icons/full/elcl16/terminate_co.png") : switch (s.action()){
-      case check -> List.of("org.eclipse.ui.ide", "icons/full/etool16/problem_category.png");
       case compile -> List.of("org.eclipse.ui.ide", "icons/full/etool16/build_exec.png");
-      case run -> List.of("org.eclipse.debug.ui", s.mains().size() > 1 ? "icons/full/etool16/run_exc.png" : "icons/full/obj16/lrun_obj.png");
+      case run, none -> List.of("org.eclipse.debug.ui", s.mains().size() > 1 ? "icons/full/etool16/run_exc.png" : "icons/full/obj16/lrun_obj.png");
     };
     element.setIcon(ResourceLocator.imageDescriptorFromBundle(icon.get(0), icon.get(1)).orElseThrow());
-    var verb= terminate ? "Terminate" : switch (s.action()){ case check -> "Check"; case compile -> "Compile"; case run -> s.mains().size() > 1 ? "Run V" : "Run"; };
+    var verb= terminate ? "Terminate" : switch (s.action()){ case compile -> "Compile"; case run, none -> s.mains().size() > 1 ? "Run V" : "Run"; };
     element.setTooltip(alias.map(a -> verb+" "+a).orElse(verb));
   }
   private static Optional<String> target(IWorkbenchWindow window){
@@ -112,17 +113,6 @@ public final class MainButton extends AbstractHandler implements IElementUpdater
     var selected= page.filter(p -> !(p.getActivePart() instanceof IEditorPart)).map(p -> p.getSelection()).filter(s -> s instanceof IStructuredSelection).map(s -> ((IStructuredSelection)s).getFirstElement());
     var edited= page.map(p -> p.getActiveEditor()).map(e -> (Object)e.getEditorInput());
     return Stream.of(selected, edited).flatMap(Optional::stream).map(o -> Adapters.adapt(o, IResource.class)).filter(r -> r != null)
-      .map(r -> FearlessWatcher.alias(r.getProject())).filter(found::containsKey).findFirst();
-  }
-  private static Action action(String alias, ManagerLink.Project p){
-    if (!p.kind().equals("code") || !marked(p.folder(), alias)){ return Action.check; }
-    return switch (Cached.state(p.folder(), ManagerLink.baseCache)){ case invalid -> Action.check; case outOfDate -> Action.compile; case compiled -> Action.run; };
-  }
-  private static boolean marked(Path folder, String alias){
-    if (!Files.isDirectory(folder)){ return false; }
-    try (var s= Files.list(folder)){
-      return s.filter(f -> f.getFileName().toString().endsWith(".fearless") && !f.getFileName().toString().startsWith(".") && Files.isRegularFile(f)).map(f -> f.getFileName().toString()).toList().equals(List.of(alias+".fearless"));
-    }
-    catch (IOException e){ return false; }
+      .map(r -> FearlessWatcher.alias(r.getProject())).filter(FearlessWatcher.live()::containsKey).findFirst();
   }
 }
