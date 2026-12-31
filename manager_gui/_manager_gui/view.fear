@@ -31,6 +31,7 @@ Views:{ #(g: mut Gui, top: mut Pane, tiles: mut Pane, header: mut Pane, tabs: mu
     .button{:: .text "Add from this computer" .action{g.do{s -> s.nonPortable.desk.pick(Lists#"zip").match{ .some p -> s.manager.register p; .empty -> Void }}}}
     .button{:: .text "New project" .action{g.fill NewProject}}
     .button{:: .text "Edit metadata" .action{g.edit}}
+    .button{:: .text "Info" .action{g.info}}
     .pack, Void)}
   .let jobs= {Keyeds#(Bare#bottom .pack)}
   .let list= {Keyeds#tiles}

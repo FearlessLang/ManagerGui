@@ -179,6 +179,7 @@ Gui:{
   mut .select(path: Str): Void;
   mut .clear: Void;
   mut .showLog(log: Log): Void;
+  mut .info: Void;
   mut .closeError: Void;
   mut .tab(i: Nat): Void;
   }
@@ -317,6 +318,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .do{desc.set(self.describe(self.selectedProj))}
       .return{self.render};
     .clear -> Block#(outs.set(Outs.with(outs.get, Outs#(selected.get, {}, 0))), self.render);
+    .info -> Block#(logText.set(Opts#(sys.gui.drawing)), self.render);
     .showLog log -> self.read(log).run{
       .ok bytes -> Block#(logText.set(Opts#(LogText.last bytes)), self.render);
       .info e -> self.refuse(ErrText#e);
