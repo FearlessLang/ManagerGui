@@ -1,6 +1,9 @@
 package fearlessPluginProject;
 
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.Adapters;
 import org.eclipse.jface.dialogs.IMessageProvider;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.dialogs.WizardNewFileCreationPage;
 import org.eclipse.ui.ide.IDE;
@@ -10,7 +13,8 @@ public final class NewFile extends BasicNewResourceWizard{
   private WizardNewFileCreationPage page;
   @Override public void addPages(){
     setWindowTitle("New File");
-    page = new WizardNewFileCreationPage("file", getSelection()){
+    var on= Adapters.adapt(getSelection().getFirstElement(), IResource.class);
+    page = new WizardNewFileCreationPage("file", on == null ? getSelection() : new StructuredSelection(FearlessWatcher.place(on))){
       @Override protected boolean validatePage(){
         if (!super.validatePage()){ return false; }
         Names.problem(getContainerFullPath(), getFileName(), true).ifPresent(p -> setMessage(p, IMessageProvider.WARNING));

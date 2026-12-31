@@ -54,7 +54,7 @@ public final class NewSource extends AbstractHandler{
   }
   private static Object folder(IWorkbenchWindow window, IResource on){
     var wizard= new NewFolder();
-    wizard.init(window.getWorkbench(), new StructuredSelection(on));
+    wizard.init(window.getWorkbench(), new StructuredSelection(FearlessWatcher.place(on)));
     new WizardDialog(window.getShell(), wizard).open();
     return null;
   }
