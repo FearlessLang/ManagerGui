@@ -179,6 +179,7 @@ Gui:{
   mut .select(path: Str): Void;
   mut .clear: Void;
   mut .showLog(log: Log): Void;
+  mut .connectEclipse: Void;
   mut .info: Void;
   mut .closeError: Void;
   mut .tab(i: Nat): Void;
@@ -250,6 +251,15 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .openIso u = t
       .return{a.run u}
       }).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
+    .connectEclipse -> Block#
+      .let[List[Proj]] all= {projs.get}
+      .return{sys.try#(sys.iso.self, {t -> Block#
+        .openIso u = t
+        .return{ConnectEclipse#(u, all)}
+        }).run{
+        .ok text -> text.match{ .some t -> self.late(Lates#(t, {}, "")); .empty -> Void };
+        .info e -> self.refuse(ErrText#e);
+        }};
     .ask a -> Block#(asked.set(Opts#a), self.render);
     .fill f -> Block#(typed.set "", filling.set(Opts#f), self.render);
     .ok -> Block#
