@@ -44,7 +44,7 @@
 
   <extension point="org.eclipse.ui.views">
     <view id="fearlessPluginProject.explorer" name="Fearless Explorer" icon="icons/fearless16.png"
-      class="org.eclipse.ui.navigator.CommonNavigator"/>
+      class="fearlessPluginProject.Explorer"/>
     <view id="fearlessPluginProject.output" name="Output" icon="icons/fearless16.png"
       class="fearlessPluginProject.Output"/>
   </extension>

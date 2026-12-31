@@ -5,13 +5,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
-import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.wizard.Wizard;
 import org.eclipse.jface.wizard.WizardPage;
@@ -24,40 +22,34 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.DirectoryDialog;
+import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.INewWizard;
 import org.eclipse.ui.IWorkbench;
 
-/// File > New > Fearless Project: a folder, made if missing and registered with the
-/// manager by a Register message. A demo is written into a new or empty folder first,
-/// and the project becomes code by a Kind message once the manager lists it.
+/// File > New > Fearless Project: a folder, made if missing, or a zip file, registered with the
+/// manager by a Register message. An empty folder first gets the .fearless file that makes it
+/// a project named like that folder, and the demo, whose project becomes code by a Kind message.
 public final class NewProjectWizard extends Wizard implements INewWizard{
   private final Page page= new Page();
   @Override public void init(IWorkbench workbench, IStructuredSelection selection){ setWindowTitle("New Fearless Project"); }
   @Override public void addPages(){ addPage(page); }
   @Override public boolean performFinish(){
-    var demo= page.demo;
-    Path folder;
+    var name= page.at().getFileName().toString();
     try{
-      folder= Files.createDirectories(page.folder()).toRealPath();
-      if (!demo.isEmpty()){ write(folder, demo); }
+      var at= (Files.isRegularFile(page.at()) ? page.at() : Files.createDirectories(page.at())).toRealPath();
+      var register= "Register "+ManagerLink.pathArg(at);
+      if (Files.isDirectory(at) && empty(at)){ Files.writeString(at.resolve(name+".fearless"), "\n"); }
+      if (page.demo.isEmpty()){ ManagerLink.send(register); return true; }
+      write(at, page.demo);
+      ManagerLink.send(register, "Kind Name("+name+") code");
+      return true;
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
-    ManagerLink.send("Register", ManagerLink.pathArg(folder));
-    if (!demo.isEmpty()){ becomeCode(folder); }
-    return true;
   }
-  private static void becomeCode(Path folder){
-    Job.create("Fearless project becomes code", (IProgressMonitor monitor) -> {
-      for (int i= 0; i < 120; i += 1){
-        var alias= ManagerLink.projects().entrySet().stream().filter(e -> e.getValue().folder().equals(folder)).map(Map.Entry::getKey).findFirst();
-        if (alias.isPresent()){ ManagerLink.send("Kind", alias.get(), "code"); return Status.OK_STATUS; }
-        try{ Thread.sleep(250); }
-        catch (InterruptedException e){ Thread.currentThread().interrupt(); return Status.CANCEL_STATUS; }
-      }
-      return Status.error("The manager did not register "+folder+" within 30 seconds: make it code from the manager.");
-    }).schedule();
+  private static boolean empty(Path folder) throws IOException{
+    try (var s= Files.list(folder)){ return s.allMatch(f -> f.getFileName().toString().startsWith(".")); }
   }
   private static final List<String> demos= List.of("", "Hello world", "Simple GUI", "Shortcut and OpenWith");
   private static void write(Path folder, String demo) throws IOException{
@@ -119,7 +111,6 @@ use base.Frame as Frame;
 use base.Color as Color;
 use base.Block as Block;
 use base.Void as Void;
-use base.Var as Var;
 use base.Pane as Pane;
 use base.Slot as Slot;
 use base.Slots as Slots;
@@ -129,10 +120,11 @@ use base.CapInputCursor as CapInputCursor;
 use base.StrCleaners as StrCleaners;
 
 ByShortcut: Main, Shortcut[IconsApp] { sys -> sys.gui.name "Shortcut" .run ShortcutFrame }
-ByOpenWith: Main, OpenWith[IconsFile] { sys -> sys.gui.name "OpenWith" .icon IconsFile .run{f -> Block#
+ByOpenWith: Main, OpenWith[IconsFile] { sys -> sys.gui.name "OpenWith" .run{f -> Block#
   .let[mut Slot[mut Pane]] lines= {Slots#[mut Pane]}
-  .var[mut CapInputCursor] at= {sys.inputCursor}
+  .let[mut CapInputCursor] at= {sys.inputCursor}
   .return{f
+    .icon(IconsFile.consumeImage("icon of the window"))
     .title "drop more files here"
     .virtualPixelSpace(WidthNat#600, HeightNat#400)
     .modelFps(10, {:: .action{ShowFiles#(at, lines!)}})
@@ -149,11 +141,11 @@ ShortcutFrame: Consumer[mut Frame]{::
     .label{:: .text "Started from the shortcut file by_shortcut.fapp... in the project folder." }
     }
   }
-ShowFiles: {#(at: mut Var[mut CapInputCursor], lines: mut Pane): Void -> at.get#.match{
+ShowFiles: {#(at: mut CapInputCursor, lines: mut Pane): Void -> at#.match{
   .empty -> Void;
   .some file -> Block#
     .do{(file.readStr(StrCleaners.softText)).split("" | "").flow.for{l -> Block#(lines.label{:: .text l .topInset 0 .bottomInset 0}, Void)}}
-    .do{at.set(at.get.next)}
+    .do{at.next}
     .return{this#(at, lines)}
   }}
 """;
@@ -163,19 +155,18 @@ ShowFiles: {#(at: mut Var[mut CapInputCursor], lines: mut Pane): Void -> at.get#
     Page(){
       super("folder");
       setTitle("Fearless Project");
-      setDescription("The folder of the project: a missing one is made, and the folder is registered as it is.");
+      setDescription("The folder or the zip file of a project. An empty folder becomes a new project with the name of that folder.");
     }
-    Path folder(){ return Path.of(folder.getText().strip()).toAbsolutePath(); }
+    Path at(){ return Path.of(folder.getText().strip()).toAbsolutePath().normalize(); }
     @Override public void createControl(Composite parent){
       var root= new Composite(parent, SWT.NONE);
-      root.setLayout(new GridLayout(3, false));
+      root.setLayout(new GridLayout(4, false));
       new Label(root, SWT.NONE).setText("Folder:");
       folder = new Text(root, SWT.BORDER);
       folder.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
       folder.addModifyListener(e -> validate());
-      var browse= new Button(root, SWT.PUSH);
-      browse.setText("Browse...");
-      browse.addListener(SWT.Selection, e -> browse());
+      browse(root, "Folder...", () -> new DirectoryDialog(getShell()).open());
+      browse(root, "Zip file...", this::zip);
       var label= new Label(root, SWT.NONE);
       label.setText("Content:");
       label.setLayoutData(new GridData(SWT.LEFT, SWT.TOP, false, false, 1, demos.size()));
@@ -185,9 +176,9 @@ ShowFiles: {#(at: mut Var[mut CapInputCursor], lines: mut Pane): Void -> at.get#
     }
     private void radio(Composite root, String d){
       var b= new Button(root, SWT.RADIO);
-      b.setText(d.isEmpty() ? "The folder as it is" : "Demo: "+d+" (the project becomes code)");
+      b.setText(d.isEmpty() ? "The folder or zip file as it is" : "Demo: "+d+" (the project becomes code)");
       b.setSelection(d.isEmpty());
-      b.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, 2, 1));
+      b.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, 3, 1));
       b.addListener(SWT.Selection, e -> { if (b.getSelection()){ demo = d; validate(); } });
     }
     private void validate(){
@@ -196,15 +187,31 @@ ShowFiles: {#(at: mut Var[mut CapInputCursor], lines: mut Pane): Void -> at.get#
       setPageComplete(problem.isEmpty());
     }
     private Optional<String> problem(){
-      if (folder.getText().isBlank()){ return Optional.of("Choose the folder of the project."); }
-      var f= folder();
-      if (demo.isEmpty() || !Files.exists(f)){ return Optional.empty(); }
-      try (var entries= Files.list(f)){ return entries.findAny().map(e -> "The folder "+f+" is not empty: a demo goes in a new or empty folder."); }
-      catch (IOException e){ return Optional.of("The folder "+f+" cannot be read: "+e.getMessage()); }
+      if (folder.getText().isBlank()){ return Optional.of("Choose the folder or the zip file of the project."); }
+      var f= at();
+      var workspace= ResourcesPlugin.getWorkspace().getRoot().getLocation().toFile().toPath();
+      if (touch(f, workspace)){ return Optional.of("\""+f+"\" and the Eclipse workspace \""+workspace+"\" are inside one another: Eclipse lists no such project."); }
+      var touched= FearlessWatcher.live().values().stream().map(ManagerLink.Project::folder).filter(p -> touch(f, p)).findFirst();
+      try{
+        var fresh= !Files.exists(f) || (Files.isDirectory(f) && empty(f));
+        if (!demo.isEmpty() && !fresh){ return Optional.of("\""+f+"\" is not a new or empty folder: a demo goes in a new or empty folder."); }
+        if (!fresh){ return Optional.empty(); }
+      }
+      catch (IOException e){ return Optional.of("The folder \""+f+"\" cannot be read: "+e.getMessage()); }
+      if (touched.isPresent()){ return Optional.of("\""+f+"\" and \""+touched.get()+"\" are inside one another: a Fearless project is outside every other Fearless project."); }
+      var name= f.getFileName().toString();
+      return Names.project(name).or(() -> FearlessWatcher.live().containsKey(name) ? Optional.of("A Fearless project named \""+name+"\" is already there: a new project has the name of its folder.") : Optional.empty());
     }
-    private void browse(){
-      var chosen= new DirectoryDialog(getShell()).open();
-      if (chosen != null){ folder.setText(chosen); }
+    private static boolean touch(Path a, Path b){ return a.startsWith(b) || b.startsWith(a); }
+    private void browse(Composite root, String text, Supplier<String> dialog){
+      var b= new Button(root, SWT.PUSH);
+      b.setText(text);
+      b.addListener(SWT.Selection, e -> Optional.ofNullable(dialog.get()).ifPresent(folder::setText));
+    }
+    private String zip(){
+      var dialog= new FileDialog(getShell());
+      dialog.setFilterExtensions(new String[]{"*.zip"});
+      return dialog.open();
     }
   }
 }

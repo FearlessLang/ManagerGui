@@ -12,7 +12,7 @@ import org.eclipse.ui.part.ViewPart;
 
 public final class Output extends ViewPart{
   static final String id= "fearlessPluginProject.output";
-  private static final MessageConsole console= new MessageConsole("Fearless", null);
+  private static final MessageConsole console= new MessageConsole("Fearless", null, null, "UTF-8", true);
   static{ console.addPatternMatchListener(new Links()); }
   static volatile String alias= "";
   @Override public void createPartControl(Composite parent){ new TextConsoleViewer(parent, console).setEditable(false); }

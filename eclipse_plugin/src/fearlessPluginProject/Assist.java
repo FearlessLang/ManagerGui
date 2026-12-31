@@ -39,10 +39,10 @@ import suggest.Resolver.Row;
 /// a dot, and on ctrl+space, the methods of the type of the expression before the cursor as the
 /// last compile describes them (suggest.Resolver), and the types of the package named before the
 /// dot, in a use directive or in code; a type and a method alike come with their documentation
-/// from the text rendering next to the api json, and the methods of a type the last compile does
+/// from the text rendering next to the api info, and the methods of a type the last compile does
 /// not know, declared in the edited file, with none. The edited file, under the folder _pkg of a
 /// mirrored project, names the project and the package (a file of no mirrored project, or outside
-/// a package folder, gets nothing); the compiled information is the api json of every package
+/// a package folder, gets nothing); the compiled information is the api info of every package
 /// of the project and of the standard library, read again when its file changes, and the map
 /// directives of the rank files of the project (suggest.Cached); the aliases are
 /// the use directives of the head file of the package, its only _rank_ file (none when it has
@@ -54,7 +54,7 @@ public final class Assist implements IContentAssistProcessorExtension{
   private record Loaded(long stamp, List<Type> types){}
   private record Text(long stamp, Docs docs){}
   private record At(String alias, Path out, Api api, Resolver r, boolean unfinished, List<Path> read){}
-  /// a malformed <pkg>.json, a missing <pkg>.txt, or a type or a method missing from the documentation
+  /// a malformed <pkg>.info, a missing <pkg>.txt, or a type or a method missing from the documentation
   private static final class Broken extends RuntimeException{
     private static final long serialVersionUID= 1L;
     Broken(Path file, Exception e){ super("The compilation cache of this project is broken.\nFile: "+file+"\n"+(e instanceof NoSuchFileException ? "The file is missing." : e.getMessage())); }
@@ -64,17 +64,17 @@ public final class Assist implements IContentAssistProcessorExtension{
   /// the resolver of the edited text; null for a file of no mirrored project or outside a package folder
   private static At _at(ITextViewer viewer){
     var file= file(viewer);
-    var project= ManagerLink.projects().get(FearlessWatcher.alias(file.getProject()));
+    var project= FearlessWatcher.projects().get(FearlessWatcher.alias(file.getProject()));
     var segments= List.of(file.getProjectRelativePath().removeLastSegments(1).segments());
     var at= IntStream.range(1, segments.size()).filter(i -> segments.get(i).startsWith("_") && !segments.get(i).contains(".")).boxed().toList();
     if (project == null || at.size() != 1){ return null; }
     var pkg= segments.get(at.getFirst()).substring(1);
     var out= ManagerLink.out(project.folder());
-    var unfinished= Files.exists(out.resolve("unfinished.txt"));
+    var unfinished= ManagerLink.unfinished(out);
     var text= viewer.getDocument().get();
     var head= file.getName().startsWith("_rank_") ? text : Cached.rankText(project.folder(), pkg);
-    var read= ManagerLink.jsons(out).toList();
-    var types= Stream.concat(Stream.of(ManagerLink.baseCache.resolve("_base.json")), read.stream()).flatMap(p -> types(p).stream()).toList();
+    var read= ManagerLink.infos(out).toList();
+    var types= Stream.concat(Stream.of(ManagerLink.baseCache.resolve("_base.info")), read.stream()).flatMap(p -> types(p).stream()).toList();
     var api= new Api(types);
     var r= Resolver.of(api, pkg, Cached.packages(project.folder(), pkg), head, text);
     return new At(FearlessWatcher.alias(file.getProject()), out, api, r, unfinished, read);
@@ -92,8 +92,8 @@ public final class Assist implements IContentAssistProcessorExtension{
     catch (Broken e){ return new ICompletionProposal[]{ clean(FearlessWatcher.alias(file(viewer).getProject()), e.getMessage()) }; }
   }
   private static IFile file(ITextViewer viewer){ return ResourcesPlugin.getWorkspace().getRoot().getFile(FileBuffers.getTextFileBufferManager().getTextFileBuffer(viewer.getDocument()).getLocation()); }
-  /// unfinished.txt was there before the files were read, or is there now, or a _<pkg>.json that was read is gone
-  private static boolean forgiven(At a){ return a.unfinished() || Files.exists(a.out().resolve("unfinished.txt")) || a.read().stream().anyMatch(p -> !Files.exists(p)); }
+  /// a _<pkg>.unfinished was there before the files were read, or is there now, or a _<pkg>.info that was read is gone
+  private static boolean forgiven(At a){ return a.unfinished() || ManagerLink.unfinished(a.out()) || a.read().stream().anyMatch(p -> !Files.exists(p)); }
   private static ICompletionProposal[] proposals(At a, int offset, boolean documented){
     var s= a.r().suggest(offset);
     var typeProposals= s.types().stream().map(t -> typeProposal(t, s.from(), offset, doc(a, documented, t.name(), d -> d.type(simple(t.name()), t.args().size()))));
@@ -110,7 +110,7 @@ public final class Assist implements IContentAssistProcessorExtension{
   }
   private static ICompletionProposal clean(String alias, String error){
     return new ICompletionProposal(){
-      @Override public void apply(IDocument document){ ManagerLink.send("DeleteCache", alias); }
+      @Override public void apply(IDocument document){ ManagerLink.send("DeleteCache Name("+alias+")"); }
       @Override public Point getSelection(IDocument document){ return null; }
       @Override public String getAdditionalProposalInfo(){ return error; }
       @Override public String getDisplayString(){ return "Clean"; }
@@ -134,10 +134,10 @@ public final class Assist implements IContentAssistProcessorExtension{
   private static Path txt(Path out, String pkg){
     return pkg.equals("base") ? ManagerLink.baseCache.resolve("_base.txt") : out.resolve("_"+pkg+".txt");
   }
-  private static synchronized List<Type> types(Path json){
-    var stamp= json.toFile().lastModified();
-    try{ return loaded.compute(json, (p,old) -> old != null && old.stamp == stamp ? old : new Loaded(stamp, Api.parse(ManagerLink.read(json)).types())).types; }
-    catch (IllegalArgumentException e){ throw new Broken(json, e); }
+  private static synchronized List<Type> types(Path info){
+    var stamp= info.toFile().lastModified();
+    try{ return loaded.compute(info, (p,old) -> old != null && old.stamp == stamp ? old : new Loaded(stamp, Api.parse(ManagerLink.read(info)).types())).types; }
+    catch (IllegalArgumentException e){ throw new Broken(info, e); }
     catch (UncheckedIOException e){
       if (!(e.getCause() instanceof NoSuchFileException)){ throw e; }
       return List.of();

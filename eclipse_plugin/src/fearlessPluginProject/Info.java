@@ -12,9 +12,9 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/// Reads the Info files the manager writes (fileSupport.Info in Coordinator): objects {...},
-/// lists [...] and strings "..." (escapes \" \\ \n); an object becomes a Map in field order.
-/// A path is tagged, as controller.TaggedText writes it: "Str:" then its text, "UStr:" then its
+/// Reads the Infos the manager writes (manager.Info in Manager): objects {...}, lists [...],
+/// strings "..." (escapes \" \\ \n) and null, the empty Info; an object becomes a Map in field order.
+/// A path is tagged, as manager.TaggedText writes it: "Str:" then its text, "UStr:" then its
 /// text as UStr.escape prints it, or "Base16:" then the units naming it.
 /// Anything else is an error naming the file and the offset.
 final class Info{
@@ -23,19 +23,19 @@ final class Info{
   private final String text;
   private int i;
   private Info(String file, String text){ this.file= file; this.text= text; }
-  static Map<String,Object> parse(Path file){ return parse(file.toString(), ManagerLink.read(file)); }
-  static Map<String,Object> parse(String file, String text){
+  static Map<String,Object> parse(Path file){ return obj(parse(file.toString(), ManagerLink.read(file))); }
+  static Object parse(String file, String text){
     var p= new Info(file, text);
     try{
-      var res= p.obj();
+      var res= p.value();
       p.ws();
       if (p.i != p.text.length()){ throw p.bad("the end of the file"); }
       return res;
     }
     catch (IndexOutOfBoundsException e){ throw p.bad("more text"); }
   }
-  @SuppressWarnings("unchecked") static Map<String,Object> obj(Object value){ return (Map<String,Object>)value; }
-  @SuppressWarnings("unchecked") static List<Object> lst(Object value){ return (List<Object>)value; }
+  @SuppressWarnings("unchecked") static Map<String,Object> obj(Object value){ return value == null ? Map.of() : (Map<String,Object>)value; }
+  @SuppressWarnings("unchecked") static List<Object> lst(Object value){ return value == null ? List.of() : (List<Object>)value; }
   static Path taggedPath(Object value){
     var s= (String)value;
     if (s.startsWith("Base16:")){
@@ -58,7 +58,7 @@ final class Info{
     catch (IndexOutOfBoundsException e){ throw p.bad("more text"); }
   }
   static final boolean windows= System.getProperty("os.name").startsWith("Windows");
-  //As controller.TaggedText: the units of a name are 16 bit units on Windows, written little endian,
+  //As manager.TaggedText: the units of a name are 16 bit units on Windows, written little endian,
   //and bytes elsewhere, which a file URI writes one by one. TO TEST on Windows and macOS.
   private static Path path(byte[] units, String s){
     if (!windows){
@@ -73,6 +73,7 @@ final class Info{
   }
   private Object value(){
     ws();
+    if (text.startsWith("null", i)){ i += 4; return null; }
     var c= text.charAt(i);
     return c == '"' ? str() : c == '[' ? lst() : obj();
   }
