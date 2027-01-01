@@ -288,7 +288,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .leave c -> Block#
       .if{leaving.get && {c.isEmpty}} .return{Void}
       .do{Block#(asked.set{}, last.set c, leaving.set True)}
-      .do{jobs.get.flow.filter{j -> j.long.writes.not}.for{j -> Block#(sys.sync.terminate(j.process, {}), self.drop(j.long.key))}}
+      .do{jobs.get.flow.filter{j -> j.long.writes.not}.for{j -> Block#(sys.sync.terminate(j.process, {}, base.Duration.milliSeconds 0), self.drop(j.long.key))}}
       .return{self.left};
     mut .left: Void -> Block#
       .if{leaving.get.not} .return{Void}
