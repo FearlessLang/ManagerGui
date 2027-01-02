@@ -1,20 +1,16 @@
 Header:{ #(h: mut Pane, card: mut base.Scope[Pane], buttons: mut base.Scope[Pane], path: mut base.Scope[Pane]): mut Pane -> h
   .pane(card)
-  .pane{:: .style(Theme.bare) .centered(False) .maxPerLine 1 .heightGap 2 .leftInset 4 .width 408 .height 60
+  .pane{:: .style(Theme.bare) .centered(False) .maxPerLine 1 .heightGap 2 .leftInset 4
     .pane{b -> buttons.run(b.style(Theme.bare) .centered(False) .widthGap 6) .width 400 .height 34}
-    .pane{b -> path.run(b.style(Theme.bare) .centered(False)) .width 400 .height 24}}
+    .pane{b -> path.run(b.style(Theme.bare) .centered(False)) .width 400 .height 24}
+    .width 408 .height 60}
   .width 300 .height 72}
-UnnamedHeader:{ #(h: mut Pane, g: mut Gui, p: Proj, isFixing: Bool): mut Pane -> Block#[mut Pane]
-  .let path= {Slots#[mut Pane]}
-  .do{Block#(Header#(h,
-    {c -> Card.frame(c, {}, "no name", p.kind.u) .background(Theme.wrong)},
-    {b -> Block#[mut Pane]
-      .if{isFixing.not} .do{Block#(b.button{:: .style(Theme.mainButton) .text "Fix" .action{g.start(Planning#(p.path))}}, Void)}
-      .return{b.button{f -> f.style(Theme.button).uText(Opens#"Forget").action{f.openMenu{m -> Card.forget(m, "it", {g.send{s -> s.forgetPath(FsPaths.fromStr(p.path))}})}}}}},
-    {:: .save path}), Void)}
-  .do{Block#(PathButton#(path!, g, p.path), Void)}
-  .return{h}
-  }
+UnnamedHeader:{ #(h: mut Pane, g: mut Gui, p: Proj, isFixing: Bool): mut Pane -> Header#(h,
+  {c -> Card.frame(c, {}, "no name", p.kind.u) .background(Theme.wrong)},
+  {b -> Block#[mut Pane]
+    .if{isFixing.not} .do{Block#(b.button{:: .style(Theme.mainButton) .text "Fix" .action{g.start(Planning#(p.path))}}, Void)}
+    .return{b.button{f -> f.style(Theme.button).uText(Opens#"Forget").action{f.openMenu{m -> Card.forget(m, {g.send{s -> s.forgetPath(FsPaths.fromStr(p.path))}})}}}}},
+  {b -> PathButton#(b, g, p.path)})}
 Card:{
   #(c: mut Pane, g: mut Gui, s: Scene, p: Proj): mut Pane -> this.frame(c, s.picture(p.path), p.name, Opens#(this.state(s, p)))
     .tooltip(p.name)
@@ -22,7 +18,7 @@ Card:{
   .frame(c: mut Pane, image: Opt[Image], name: Str, state: UStr): mut Pane -> c.style(Theme.bare) .centered(False) .leftInset 4 .topInset 3 .radius 8 .background(Theme.chosen)
     .picture{i -> (image.isSome ? { .then -> i.image(image!); .else -> i }).width 52 .height 52}
     .pane{:: .style(Theme.bare) .maxPerLine 1 .centered(False) .heightGap 1 .topInset 8
-      .label{:: .style(Theme.name) .textHeight 13 .text(Short#(name, 14)) .pack}
+      .label{l -> Fit.name(l.style(Theme.name).textHeight 13, name, 104)}
       .label{:: .style(Theme.state) .uText state .pack}
       .width 104 .height 50}
     .width 166 .height 58;
@@ -33,21 +29,18 @@ Card:{
     m.separator
       .item{:: .text "Fix the names of its files" .enabled(p.busy.not && {s.isFixing.not}) .action{g.start(Planning#(p.path))}}
       .item{:: .text "Delete cache" .enabled(p.busy.not) .action{g.named{s', name -> s'.deleteCache name}}}
-      .item{:: .text "Forget" .enabled(p.busy.not) .submenu{f -> this.forget(f, Short#(p.name, 30), {g.named{s', name -> s'.forget name}})}});
+      .item{:: .text "Forget" .enabled(p.busy.not) .submenu{f -> this.forget(f, {g.named{s', name -> s'.forget name}})}});
   .kind(k: Str): NamedCmd -> k == "code" ? { .then -> {m, name -> m.kindCode name}; .else -> k == "data" ? { .then -> {m, name -> m.kindData name}; .else -> {m, name -> m.kindIdle name} }};
-  .forget(m: mut Menu, name: Str, act: mut base.MF[Void]): mut Menu -> m.style(Theme.menu)
-    .item{:: .text("Yes, forget " + name) .action{act#}}
+  .forget(m: mut Menu, act: mut base.MF[Void]): mut Menu -> m.style(Theme.menu)
+    .item{:: .text "Yes, forget it" .action{act#}}
     .item{:: .text "Its chosen data and attenuators are lost." .enabled(False)}
     .item{:: .text "Its folder stays on the disk." .enabled(False)};
   }
 PathButton:{
-  #(b: mut Pane, g: mut Gui, path: Str): mut Pane -> Block#[mut Pane]
-    .let button= {Slots#[mut base.Button]}
-    .do{Block#(b.button{:: .style(Theme.chip) .tooltip(this.text path) .save button .action{g.do{s -> s.nonPortable.desk.open(FsPaths.fromStr path)}}}, Void)}
-    .return{this.fit(b, button!, this.text path, 0)};
-  .fit(b: mut Pane, button: mut base.Button, path: Str, cut: Nat): mut Pane -> Block#[mut Pane]
-    .do{Block#(button.uText("".u "1F4C1" + (("  " + (this.without(path, cut))).u)).pack, Void)}
-    .return{b.placeOf button .width > (Width#400) ? { .then -> this.fit(b, button, path, cut + 1); .else -> b }};
+  #(b: mut Pane, g: mut Gui, path: Str): mut Pane -> b.button{c -> Block#(
+    c.style(Theme.chip),
+    Fit#(400, {cut -> this.without(this.text path, cut)}, {s -> c.uText("".u "1F4C1" + (("  " + s).u)).pack.width.get}, 0),
+    c.tooltip(this.text path).action{g.do{s -> s.nonPortable.desk.open(FsPaths.fromStr path)}})};
   .without(path: Str, cut: Nat): Str -> cut == 0 ? { .then -> path; .else -> path.sub(0, 18) + ".." + (path.sub(18 + cut, path.size)) };
   .text(path: Str): Str -> path.startsWith `Str:"` ? { .then -> path.sub(5, path.size - 1); .else -> path };
   }
@@ -58,11 +51,11 @@ MainButton:{
     .if{p.kind != "code" || {d.mains.isEmpty}} .return{"Compiled"}
     .return{d.mains.size == 1 ? { .then -> "Run"; .else -> "Run one" }};
   #(b: mut Pane, g: mut Gui, text: Str, state: Str): mut Pane -> Block#[mut Pane]
-    .if{text == "Terminate"} .return{b.button{:: .style(Theme.mainButton) .text text .action{g.terminate}}}
-    .if{text == "Compile"} .return{b.button{:: .style(Theme.mainButton) .text text .tooltip state .action{this.compile g}}}
-    .if{text == "Compiled"} .return{b.button{:: .style(Theme.button) .uText("Compiled  ".u "2713") .action{this.compile g}}}
-    .if{text == "Run"} .return{b.button{:: .style(Theme.mainButton) .text text .action{this.run(g, g.shown.desc.mains.get 0)}}}
-    .return{b.button{r -> r.style(Theme.mainButton).uText(Opens#"Run").action{r.openMenu{m -> this.menu(m, g, g.shown.desc.mains)}}}};
+    .if{text == "Terminate"} .return{b.button{:: .style(Theme.mainButton) .fill .text text .action{g.terminate}}}
+    .if{text == "Compile"} .return{b.button{:: .style(Theme.mainButton) .fill .text text .tooltip state .action{this.compile g}}}
+    .if{text == "Compiled"} .return{b.button{:: .style(Theme.button) .fill .uText("Compiled  ".u "2713") .action{this.compile g}}}
+    .if{text == "Run"} .return{b.button{:: .style(Theme.mainButton) .fill .text text .action{this.run(g, g.shown.desc.mains.get 0)}}}
+    .return{b.button{r -> r.style(Theme.mainButton).fill.uText(Opens#"Run").action{r.openMenu{m -> this.menu(m, g, g.shown.desc.mains)}}}};
   .compile(g: mut Gui): Void -> g.named{m, name -> m.compile name};
   .run(g: mut Gui, main: Str): Void -> g.named{m, name -> m.run(name, main)};
   .menu(m: mut Menu, g: mut Gui, mains: List[Str]): mut Menu -> Block#[mut Menu]
@@ -77,8 +70,8 @@ MainButton:{
 DocButton:{
   #(b: mut Pane, g: mut Gui, docs: List[Str]): mut Pane -> Block#[mut Pane]
     .if{docs.isEmpty} .return{b}
-    .if{docs.size == 1} .return{b.button{:: .style(Theme.button) .text "Documentation" .action{this.open(g, docs.get 0)}}}
-    .return{b.button{d -> d.style(Theme.button).uText(Opens#"Documentation").action{d.openMenu{m -> Block#(
+    .if{docs.size == 1} .return{b.button{:: .style(Theme.button) .fill .text "Documentation" .action{this.open(g, docs.get 0)}}}
+    .return{b.button{d -> d.style(Theme.button).fill.uText(Opens#"Documentation").action{d.openMenu{m -> Block#(
       m.style(Theme.menu),
       docs.flow.for{p -> Block#(m.item{:: .text p .action{this.open(g, p)}}, Void)},
       m)}}}};
@@ -92,4 +85,10 @@ Feel:{ #(m: mut base.Mouse, p: mut Pane, rest: mut base.MF[Color], over: mut bas
   .pressed{_, _, _, _, _ -> Block#(p.background(Theme.pressed), Void)}
   .released{_, _, _, _, _ -> Block#(p.background(rest#), Void)};
   }
-Short:{ #(s: Str, most: Nat): Str -> s.size > most ? { .then -> s.sub(0, most - 1) + ".."; .else -> s } }
+Sized:{ mut #(text: Str): Nat; }
+Fit:{
+  #(width: Nat, text: base.F[Nat,Str], sized: mut Sized, cut: Nat): Void -> sized#(text#cut) > width ? { .then -> this#(width, text, sized, cut + 1); .else -> Void };
+  .name(l: mut base.Label, name: Str, width: Nat): mut base.Label -> Block#(
+    this#(width, {cut -> cut == 0 ? { .then -> name; .else -> name.sub(0, name.size - cut) + ".." }}, {s -> l.text s .pack.width.get}, 0),
+    l);
+  }

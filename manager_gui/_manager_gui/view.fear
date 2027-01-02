@@ -72,12 +72,14 @@ Tile:{ #(t: mut Pane, g: mut Gui, p: Proj, picture: Opt[Pic], marks: mut base.EL
     isChosen.set(s.chosen == (p.path)),
     t.background(rest#),
     Caption.label(state!, StateOf#(Find#(s.projs, p.path)!)))}.void}
-  .return{t.maxPerLine 1 .width 95 .height 110 .radius 8 .tooltip(p.path)
+  .return{t.maxPerLine 1 .radius 8 .tooltip(p.path)
     .mouse{m -> Feel#(m, t, rest, {isChosen.get ? { .then -> Theme.chosen; .else -> Theme.over }}).clicked{_, _, _, _, _ -> g.select(p.path)}}
     .picture{i -> (picture.isSome ? { .then -> i.image(picture!.image); .else -> i }).width 52 .height 52}
-    .pane{:: .style(Theme.bare) .maxPerLine 1 .heightGap 0 .width 91 .height 43
-      .label{:: .style(Theme.name) .text(p.name.isEmpty ? { .then -> "no name"; .else -> Short#(p.name, 12) }) .pack}
-      .label{:: .style(Theme.state) .text(StateOf#p) .pack .save state}}}
+    .pane{:: .style(Theme.bare) .maxPerLine 1 .heightGap 0
+      .label{l -> Fit.name(l.style(Theme.name), p.name.isEmpty ? { .then -> "no name"; .else -> p.name }, 91)}
+      .label{:: .style(Theme.state) .text(StateOf#p) .pack .save state}
+      .width 91 .height 43}
+    .width 103 .height 113}
   }
 StateOf:{ #(p: Proj): Str -> p.kind + (p.busy ? { .then -> ", busy"; .else -> "" }) }
 Caption:{
@@ -139,8 +141,8 @@ Detailss:{ #(g: mut Gui, header: mut Pane, tabs: mut Sections): mut Details -> B
       .let[Desc] d= {s.desc}
       .let[Str] of= {p.path + " "}
       .do{cardKey.show(of + (p.name) + (Card.state(s, p)) + (s.isFixing.str) + (s.pictures.flow.map{i -> i.isEmpty ? { .then -> "-"; .else -> i!.version.str }}.join " "), {c -> Card#(c, g, s, p)})}
-      .do{mainKey.show(MainButton.text(p, d) + (d.state), {b -> MainButton#(b, g, MainButton.text(p, d), StateText#(d.state)).pack})}
-      .do{docsKey.show("docs " + (d.docs.flow.join " "), {b -> DocButton#(b, g, d.docs).pack})}
+      .do{mainKey.show(MainButton.text(p, d) + (d.state), {b -> MainButton#(b, g, MainButton.text(p, d), StateText#(d.state)).width 110 .height 33})}
+      .do{docsKey.show("docs " + (d.docs.flow.join " "), {b -> DocButton#(b, g, d.docs).width 150 .height 33})}
       .do{pathKey.show(of, {b -> PathButton#(b, g, p.path)})}
       .do{self.output(g.output)}
       .if{testsKey.get != (of + (d.tests))} .do{Block#[Void]
