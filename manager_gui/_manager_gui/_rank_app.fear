@@ -39,21 +39,31 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
   .let tabs= {Slots#[mut Sections]}
   .let bottom= {Slots#[mut Pane]}
   .let frame= {Slots#[mut base.Frame]}
-  .let g= {Guis#(sys, top, tiles, header, tabs, bottom, frame)}
-  .do{sys.gui.name "Fearless" .run{f -> Block#(f
+  .let details= {Slots#[mut Pane]}
+  .let slide= {Slides#(details, 610)}
+  .let g= {Guis#(sys, top, tiles, header, tabs, bottom, frame, slide)}
+  .var[Nat] beat= {0}
+  .do{sys.gui.name "Fearless" .startAsWindow(0.42soft) .run{f -> Block#(f
     .virtualPixelSpace(Width#1000, Height#640)
-    .modelFps(5, {:: .action{g.tick}})
+    .bands(Theme.paper)
+    .modelFps(30, {:: .action{Block#
+      .if{slide.step} .do{g.slidOut}
+      .do{beat.set(beat.get + 1)}
+      .if{beat.get.getRem 6 == 0} .do{g.tick}
+      .return{Void}}})
     .onActivate{g.refresh}
     .onClose{g.leave({})}
     .save frame
     .content.border{::
-      .background(Color.ghostWhite)
-      .north.pane{:: .fill .centered(False) .save top}
-      .west.pane{:: .fill .maxPerLine 1 .centered(False) .stackScroll(True) .lineScroll(True) .save tiles}
-      .center.border{:: .fill
-        .north.pane{:: .fill .minPerLine 4 .centered(False) .lineScroll(True) .save header}
-        .center.sections{:: .fill .tabs(True) .onTitleClick{ss, i -> Block#(g.tab i, ss.expand i, Void)} .save tabs}
-        }
+      .background(Theme.paper).radius 0
+      .north.pane{:: .fill .save top}
+      .center.pane{:: .fill .background(Theme.side).foreground(Theme.line).radius 0 .heightGap 6 .maxPerLine 9 .centered(False).stackScroll(True).mouse{:: .clicked{_, _, _, _, _ -> g.select ""}}.save tiles}
+      .east.pane{:: .style(Theme.bare) .fill .centered(False)
+        .border{:: .width 610 .height 590
+          .north.pane{:: .fill .foreground(Theme.line).minPerLine 9 .centered(False).lineScroll(True).save header}
+          .center.sections{:: .fill .style(Theme.sections) .tabs(True) .onTitleClick{ss, i -> Block#(g.tab i, ss.expand i, Void)} .save tabs}
+          }
+        .width 0 .save details}
       .south.pane{:: .fill .save bottom}
       }, g.started)}}
   .return{g.closed}
@@ -177,6 +187,7 @@ Gui:{
   mut .save: Void;
   mut .back: Void;
   mut .select(path: Str): Void;
+  mut .slidOut: Void;
   mut .clear: Void;
   mut .showLog(log: Log): Void;
   mut .connectEclipse: Void;
@@ -185,10 +196,11 @@ Gui:{
   mut .tab(i: Nat): Void;
   }
 
-Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], header: mut Slot[mut Pane], tabs: mut Slot[mut Sections], bottom: mut Slot[mut Pane], frame: mut Slot[mut base.Frame]): mut Gui -> Block#
+Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], header: mut Slot[mut Pane], tabs: mut Slot[mut Sections], bottom: mut Slot[mut Pane], frame: mut Slot[mut base.Frame], slide: mut Slide): mut Gui -> Block#
   .var[List[Proj]] projs= {{}}
   .var[List[Opt[Pic]]] pictures= {{}}
   .var[Str] selected= {""}
+  .var[Bool] closing= {False}
   .var[Desc] desc= {Descs.none}
   .var[List[Out]] outs= {{}}
   .var[List[Str]] refused= {{}}
@@ -229,11 +241,12 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
       .let[List[Proj]] ps= {projs.get}
       .let[List[Opt[Pic]]] is= {pictures.get}
       .let[Str] path= {selected.get}
+      .let[Str] chosen= {closing.get ? { .then -> ""; .else -> path }}
       .let[Desc] d= {desc.get}
       .let[Bool] compiling= {followers.any{f -> f.path == (selected.get) && {f.compiling.get}}}
       .let[List[Job]] js= {jobs.get}
       .let[List[Plan]] waiting= {plans.get}
-      .return{{ .projs -> ps; .pictures -> is; .path -> path; .desc -> d; .compiling -> compiling; .jobs -> js; .plans -> waiting; }};
+      .return{{ .projs -> ps; .pictures -> is; .path -> path; .chosen -> chosen; .desc -> d; .compiling -> compiling; .jobs -> js; .plans -> waiting; }};
     .output -> Outs.of(outs.get, selected.get);
     .openTab -> openTab.get;
     .send c -> Block#
@@ -323,9 +336,17 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         }).run{ .ok _ -> Block#(self.back, self.refresh); .info e -> self.refuse(ErrText#e); }};
     .back -> Block#(Block#(asked.set{}, logText.set{}, filling.set{}, editing.set False), self.render);
     .select path -> Block#
+      .do{closing.set(path.isEmpty)}
+      .if{path.isEmpty} .return{self.render}
       .do{selected.set path}
       .do{view.get!.mark(self.shown)}
       .do{desc.set(self.describe(self.selectedProj))}
+      .return{self.render};
+    .slidOut -> Block#
+      .if{closing.get.not} .return{Void}
+      .do{closing.set False}
+      .do{selected.set ""}
+      .do{desc.set(Descs.none)}
       .return{self.render};
     .clear -> Block#(outs.set(Outs.with(outs.get, Outs#(selected.get, {}, 0))), self.render);
     .info -> Block#(logText.set(Opts#(sys.gui.drawing)), self.render);
@@ -437,44 +458,45 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
         .if{l.fill.isSome} .do{Block#(filling.set(l.fill), typed.set(l.typed), Void)}
         .return{Void}}
       .let[Str] now= {self.dialog}
+      .do{slide.open(now.isEmpty && {closing.get.not} && {self.selectedProj.isSome})}
       .if{now == (screen.get) && {now.isEmpty.not || {view.get.isFull}}} .return{now.isEmpty ? { .then -> view.get!.update(self.shown); .else -> Void }}
       .do{Block#(screen.set now, view.set(Slots#[mut View]))}
       .do{Block#(NoSections#(tabs!), tiles!.clear, header!.clear, bottom!.clear, Void)}
-      .let t= {top!.clear}
+      .let t= {top!.clear.style(now.isEmpty ? { .then -> Theme.topBar; .else -> Theme.dialog })}
       .if{now.isEmpty} .return{Block#(view.get.accept(Views#(self, t, tiles!, header!, tabs!, bottom!)), view.get!.update(self.shown))}
       .return{Block#(self.show t, Void)};
     mut .show(t: mut Pane): mut Pane -> Block#[mut Pane]
       .if{leaving.get} .return{t.pane{p -> Block#(
-        p.maxPerLine 1 .centered(False).label{:: .text "Fearless is still writing files. This window closes when these actions end:"},
-        jobs.get.flow.for{j -> Block#(p.label{:: .text(j.long.caption + "...")}, Void)},
+        p.maxPerLine 1 .centered(False).label{:: .style(Theme.label) .text "Fearless is still writing files. This window closes when these actions end:"},
+        jobs.get.flow.for{j -> Block#(p.label{:: .style(Theme.label) .text(j.long.caption + "...")}, Void)},
         p.pack)}.pack}
       .if{refused.get.isEmpty.not} .return{t
-        .button{:: .text "Close" .action{self.closeError}}
-        .textArea{:: .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack}
+        .button{:: .style(Theme.button) .text "Close" .action{self.closeError}}
+        .textArea{:: .style(Theme.textArea) .text(refused.get.get 0) .editable(False) .wrap(True) .width 920 .height 440}.pack}
       .let[Opt[Ask]] a= {asked.get}
       .if{a.isSome} .return{t
-        .label{:: .text(a!.caption)}
-        .button{:: .text "Yes" .action{self.leave(Opts#(a!.cmd))}}
-        .button{:: .text "No" .action{self.back}}.pack}
+        .label{:: .style(Theme.label) .text(a!.caption)}
+        .button{:: .style(Theme.button) .text "Yes" .action{self.leave(Opts#(a!.cmd))}}
+        .button{:: .style(Theme.button) .text "No" .action{self.back}}.pack}
       .if{logText.get.isSome} .return{t
-        .button{:: .text "Close" .action{self.back}}
-        .uTextArea{:: .uText(logText.get!) .editable(False) .width 920 .height 540}.pack}
+        .button{:: .style(Theme.button) .text "Close" .action{self.back}}
+        .uTextArea{:: .style(Theme.area) .uText(logText.get!) .editable(False) .width 920 .height 540}.pack}
       .if{filling.get.isSome} .return{t.pane{:: .maxPerLine 1 .centered(False)
-        .label{:: .text(filling.get!.caption)}
-        .textField{:: .width 920 .height 40 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
-        .pane{:: .centered(False).button{:: .text "Ok" .action{self.ok}}.button{:: .text "Cancel" .action{self.back}}.pack}
+        .label{:: .style(Theme.label) .text(filling.get!.caption)}
+        .textField{:: .style(Theme.field) .width 920 .height 40 .text(typed.get) .onEdit{e -> typed.set(e.text)}}
+        .pane{:: .centered(False).button{:: .style(Theme.button) .text "Ok" .action{self.ok}}.button{:: .style(Theme.button) .text "Cancel" .action{self.back}}.pack}
         .pack}.pack}
       .if{editing.get} .return{t.pane{:: .maxPerLine 1 .centered(False)
-        .pane{:: .centered(False).button{:: .text "Save" .action{self.save}}.button{:: .text "Cancel" .action{self.back}}.pack}
-        .textArea{:: .text(typed.get) .width 940 .height 540 .onEdit{e -> typed.set(e.text)}}
+        .pane{:: .centered(False).button{:: .style(Theme.button) .text "Save" .action{self.save}}.button{:: .style(Theme.button) .text "Cancel" .action{self.back}}.pack}
+        .textArea{:: .style(Theme.textArea) .text(typed.get) .width 940 .height 540 .onEdit{e -> typed.set(e.text)}}
         .pack}.pack}
       .if{plans.get.isEmpty.not} .return{t.pane{:: .maxPerLine 1 .centered(False)
-        .label{:: .text "Fix moves these files and folders:"}
-        .pane{:: .centered(False).button{:: .text "Ok" .action{self.move}}.button{:: .text "Cancel" .action{Block#(plans.set(plans.get.without 0), self.render)}}.pack}
+        .label{:: .style(Theme.label) .text "Fix moves these files and folders:"}
+        .pane{:: .centered(False).button{:: .style(Theme.button) .text "Ok" .action{self.move}}.button{:: .style(Theme.button) .text "Cancel" .action{Block#(plans.set(plans.get.without 0), self.render)}}.pack}
         .pane{b -> MoveRows#(b.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True), plans.get.get 0, plans.get.get 0 .moves).width 940 .height 440}
         .pack}.pack}
       .return{t.pane{:: .maxPerLine 1 .centered(False)
-        .button{:: .text "Close" .action{Block#(moves.set(moves.get.without 0), self.render)}}
+        .button{:: .style(Theme.button) .text "Close" .action{Block#(moves.set(moves.get.without 0), self.render)}}
         .pane{b -> MovedRows#(b.maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True), moves.get.get 0).width 940 .height 480}
         .pack}.pack};
     }}
@@ -531,14 +553,16 @@ PicturesOf:{
 
 IsShortcut:{ #(file: Str): Bool -> file.lastIndexOf ".fapp" .match{ .some i -> i + 5 < (file.size) && {NameOk.all(file.sub(i + 5, file.size), "0123456789")}; .empty -> False } }
 DocItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, docs: List[Str]): mut Menu -> Block#(
+  mm.style(Theme.menu),
   docs.flow.for{d -> Block#(mm.item{:: .text d .action{g.do{s -> s.nonPortable.desk.open(PicturesOf.inside(p.path, ".fearless_out/_" + d + ".html"))}}}, Void)},
   mm)}
 MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask]): mut Menu -> Block#(
+  mm.style(Theme.menu),
   items.flow.for{a -> Block#(mm.item{:: .text(a.caption) .action{g.send(a.cmd)}}, Void)},
   mm)}
 
 LogRows:{ #(a: mut Pane, g: mut Gui, logs: List[Log]): mut Pane -> Block#(
-  logs.flow.for{log -> Block#(a.pane{:: .centered(False).label{:: .text(log.name)}.button{:: .text "Show" .action{g.showLog log}}.pack}, Void)},
+  logs.flow.for{log -> Block#(a.pane{:: .centered(False).label{:: .style(Theme.label) .text(log.name)}.button{:: .style(Theme.button) .text "Show" .action{g.showLog log}}.pack}, Void)},
   a)}
 AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str]): mut Pane -> Block#(mains.flow.for{main -> Block#
   .let[List[Str]] saved= {((p.info.softMap.get "attenuators").softMap.opt main).match{ .some l -> Strs.of l; .empty -> {} }}
@@ -546,17 +570,17 @@ AttenuatorRows:{ #(a: mut Pane, g: mut Gui, p: Proj, d: Desc, mains: List[Str]):
   .let[List[Ask]] removes= {listed.flow.map{t -> Asks#("Remove " + t, {m -> m.attenuate(p.name, main, listed.flow.filter{o -> o != t}.list)})}.list}
   .let[List[Ask]] adds= {d.attenuators.flow.filter{t -> Strs.has(listed, t).not}.map{t -> Asks#("Add " + t, {m -> m.attenuate(p.name, main, listed ++ (Lists#t))})}.list}
   .return{Block#(a.pane{:: .centered(False)
-    .label{:: .text(main + ": " + (listed.flow.join(" ")))}
-    .button{b -> b .text "Change" .action{b.openMenu{mm -> MenuItems#(mm, g, removes ++ adds)}}}
+    .label{:: .style(Theme.label) .text(main + ": " + (listed.flow.join(" ")))}
+    .button{b -> b .style(Theme.button) .uText(Opens#"Change") .action{b.openMenu{mm -> MenuItems#(mm, g, removes ++ adds)}}}
     .pack}, Void)}
   }, a)}
 
 DataRows:{ #(a: mut Pane, g: mut Gui, p: Proj, data: List[Str], needed: List[Str], types: List[Str]): mut Pane -> Block#(types.flow.for{type -> Block#
   .let mounted= {(p.info.softMap.get "mounts").softMap.opt type}
   .return{Block#(a.pane{r -> Block#[mut Pane]
-    .do{Block#(r.centered(False).label{:: .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
-    .if{mounted.isSome} .do{Block#(r.button{:: .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
-    .if{Strs.has(needed, type)} .do{Block#(r.button{b -> b .text "Mount" .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list)}}}, Void)}
+    .do{Block#(r.centered(False).label{:: .style(Theme.label) .text(type + ": " + (mounted.match{ .some n -> n.softMsg; .empty -> "no data" }))}, Void)}
+    .if{mounted.isSome} .do{Block#(r.button{:: .style(Theme.button) .text "Unmount" .action{g.send{m -> m.unmount(p.name, type)}}}, Void)}
+    .if{Strs.has(needed, type)} .do{Block#(r.button{b -> b .style(Theme.button) .uText(Opens#"Mount") .action{b.openMenu{mm -> MenuItems#(mm, g, data.flow.map{n -> Asks#(n, {m -> m.mount(p.name, type, n)})}.list)}}}, Void)}
     .return{r.pack}
     }, Void)}
   }, a)}

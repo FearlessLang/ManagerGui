@@ -1,0 +1,16 @@
+Slide:{
+  mut .open(b: Bool): Void;
+  mut .step: Bool;
+  }
+Slides:{
+  #(pane: mut Slot[mut Pane], width: Nat): mut Slide -> Block#
+    .var[Nat] at= {0}
+    .var[Nat] to= {0}
+    .return{mut SlideState: Slide{
+      .open b -> to.set(b ? { .then -> width; .else -> 0 });
+      .step -> Block#[Bool]
+        .if{at.get != (to.get)} .do{Block#(at.set(Slides.next(at.get, to.get)), pane!.width(at.get), Void)}
+        .return{at.get == 0};
+      }};
+  .next(at: Nat, to: Nat): Nat -> at < to ? { .then -> at + (to - at + 3 .getTruncDiv 4); .else -> at - (at - to + 3 .getTruncDiv 4) };
+  }

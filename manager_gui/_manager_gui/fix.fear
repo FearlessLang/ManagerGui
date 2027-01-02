@@ -9,15 +9,15 @@ Failures:{ #(move: Move, reason: Str): Failure -> { .move -> move; .reason -> re
 Moved:{ .plan: Plan; .failed: List[Failure];
   .done: List[Move] -> this.plan.moves.flow.filter{m -> this.failed.flow.any{f -> f.move.key == (m.key)}.not}.list;
   }
-MoveRow:{ #(a: mut Pane, plan: Plan, m: Move): mut Pane -> a.label{:: .uText(plan.shown(m.from) + (" -> ".u) + (plan.shown(m.to)))} }
+MoveRow:{ #(a: mut Pane, plan: Plan, m: Move): mut Pane -> a.label{:: .style(Theme.label) .uText(plan.shown(m.from) + (" -> ".u) + (plan.shown(m.to)))} }
 MoveRows:{ #(a: mut Pane, plan: Plan, moves: List[Move]): mut Pane -> Block#(
   moves.flow.for{m -> Block#(MoveRow#(a, plan, m), Void)},
   a)}
 MovedRows:{ #(a: mut Pane, r: Moved): mut Pane -> Block#[mut Pane]
-  .do{Block#(a.label{:: .text "Fix could not move these files and folders. Remove the cause, then use Fix again:"}, Void)}
-  .do{r.failed.flow.for{f -> Block#(MoveRow#(a, r.plan, f.move).label{:: .text("    " + (f.reason))}, Void)}}
+  .do{Block#(a.label{:: .style(Theme.label) .text "Fix could not move these files and folders. Remove the cause, then use Fix again:"}, Void)}
+  .do{r.failed.flow.for{f -> Block#(MoveRow#(a, r.plan, f.move).label{:: .style(Theme.label) .text("    " + (f.reason))}, Void)}}
   .if{r.done.isEmpty} .return{a}
-  .return{MoveRows#(a.label{:: .text "Fix moved these files and folders:"}, r.plan, r.done)}
+  .return{MoveRows#(a.label{:: .style(Theme.label) .text "Fix moved these files and folders:"}, r.plan, r.done)}
   }
 Plans:{
   #(s: mut System, path: Str): Plan -> Block#
