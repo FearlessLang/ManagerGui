@@ -1,5 +1,6 @@
 Scene:{ .projs: List[Proj]; .pictures: List[Opt[Pic]]; .path: Str; .chosen: Str; .desc: Desc; .compiling: Bool; .jobs: List[Job]; .plans: List[Plan];
   .sel: Opt[Proj] -> Find#(this.projs, this.path);
+  .picture(path: Str): Opt[Image] -> this.pictures.flow.filter{i -> i.isSome && {i!.path == path}}.first.match{ .empty -> {}; .some i -> Opts#(i!.image) };
   .isFixing: Bool -> this.jobs.flow.any{j -> j.long.key == ("fix " + (this.path))} || {this.plans.flow.any{p -> p.project.str == (this.path)}};
   }
 Keyed:{
@@ -48,7 +49,7 @@ Views:{ #(g: mut Gui, top: mut Pane, tiles: mut Pane, header: mut Pane, tabs: mu
       .do{self.mark s}
       .let sel= {s.sel}
       .if{sel.isEmpty} .return{Block#(head.show("no project", {h -> h}), self.noDetails)}
-      .if{sel!.name.isEmpty} .return{Block#(head.show("no name " + (s.isFixing.str) + (s.path), {h -> UnnamedHead#(h, g, sel!, s.isFixing)}), self.noDetails)}
+      .if{sel!.name.isEmpty} .return{Block#(head.show("no name " + (s.isFixing.str) + (s.path), {h -> UnnamedHeader#(h, g, sel!, s.isFixing)}), self.noDetails)}
       .do{head.show("name", {h -> Block#(details.set(Slots#[mut Details]), details.get.accept(Detailss#(g, h, tabs)), h)})}
       .return{details.get!.update(s, sel!)};
     mut .noDetails: Void -> Block#(NoSections#tabs, details.set(Slots#[mut Details]));
@@ -66,23 +67,19 @@ Tiles:{ #(w: mut Pane, g: mut Gui, projs: List[Proj], pictures: List[Opt[Pic]], 
 Tile:{ #(t: mut Pane, g: mut Gui, p: Proj, picture: Opt[Pic], marks: mut base.EList[mut Mark]): mut Pane -> Block#[mut Pane]
   .let state= {Slots#[mut base.Label]}
   .var[Bool] isChosen= {False}
-  .let paint= {mut base.Consumer[Color]{c -> Block#(t.background(isChosen.get ? { .then -> Theme.chosen; .else -> c }), Void)}}
+  .let rest= {mut base.MF[Color]{isChosen.get ? { .then -> Theme.chosen; .else -> Color.transparent }}}
   .do{marks.add{s -> Block#(
     isChosen.set(s.chosen == (p.path)),
-    paint.accept(Color.transparent),
+    t.background(rest#),
     Caption.label(state!, StateOf#(Find#(s.projs, p.path)!)))}.void}
-  .return{t.maxPerLine 1 .width 95 .height 110 .radius 8 .tooltip(p.path)
-    .mouse{::
-      .entered{_, _, _, _, _ -> paint.accept(Theme.over)}
-      .exited{_, _, _, _, _ -> paint.accept(Color.transparent)}
-      .pressed{_, _, _, _, _ -> Block#(t.background(Theme.pressed), Void)}
-      .released{_, _, _, _, _ -> paint.accept(Color.transparent)}
-      .clicked{_, _, _, _, _ -> g.select(p.path)}}
+  .return{t.maxPerLine 1 .radius 8 .tooltip(p.path)
+    .mouse{m -> Feel#(m, t, rest, {isChosen.get ? { .then -> Theme.chosen; .else -> Theme.over }}).clicked{_, _, _, _, _ -> g.select(p.path)}}
     .picture{i -> (picture.isSome ? { .then -> i.image(picture!.image); .else -> i }).width 52 .height 52}
-    .pane{:: .style(Theme.bare) .maxPerLine 1 .heightGap 0 .width 91 .height 43
-      .label{:: .style(Theme.name) .text(this.short(p.name.isEmpty ? { .then -> "no name"; .else -> p.name })) .pack}
-      .label{:: .style(Theme.state) .text(StateOf#p) .pack .save state}}};
-  .short(s: Str): Str -> s.size > 12 ? { .then -> s.sub(0, 11) + ".."; .else -> s };
+    .pane{:: .style(Theme.bare) .maxPerLine 1 .heightGap 0
+      .label{l -> Fit.name(l.style(Theme.name), p.name.isEmpty ? { .then -> "no name"; .else -> p.name }, 91)}
+      .label{:: .style(Theme.state) .text(StateOf#p) .pack .save state}
+      .width 91 .height 43}
+    .width 103 .height 113}
   }
 StateOf:{ #(p: Proj): Str -> p.kind + (p.busy ? { .then -> ", busy"; .else -> "" }) }
 Caption:{
@@ -91,24 +88,15 @@ Caption:{
   .label(l: mut base.Label, text: Str, fit: mut base.MF[Void]): Void -> l.text == text ? { .then -> Void; .else -> Block#(l.text text .pack, fit#) };
   }
 
-UnnamedHead:{ #(h: mut Pane, g: mut Gui, p: Proj, isFixing: Bool): mut Pane -> Block#[mut Pane]
-  .do{Block#(h
-    .label{:: .style(Theme.label) .text(p.caption)}
-    .label{:: .style(Theme.label) .text(p.path)}
-    .button{:: .style(Theme.button) .text "Look again" .action{g.send{m -> m.refreshCache}}}
-    .button{:: .style(Theme.button) .text "Open folder" .action{g.do{u -> u.nonPortable.desk.open(FsPaths.fromStr(p.path))}}}
-    .button{:: .style(Theme.button) .text "Forget" .action{g.send{m -> m.forgetPath(FsPaths.fromStr(p.path))}}}, Void)}
-  .if{isFixing.not} .do{Block#(h.button{:: .style(Theme.button) .text "Fix" .action{g.start(Planning#(p.path))}}, Void)}
-  .return{h.width 300}
-  }
-
 Details:{
   mut .update(s: Scene, p: Proj): Void;
   mut .output(o: Out): Void;
   }
 Detailss:{ #(g: mut Gui, header: mut Pane, tabs: mut Sections): mut Details -> Block#
   .let main= {Slots#[mut Pane]}
-  .let caption= {Slots#[mut base.Label]}
+  .let card= {Slots#[mut Pane]}
+  .let docs= {Slots#[mut Pane]}
+  .let path= {Slots#[mut Pane]}
   .let area= {Slots#[mut UTextArea]}
   .let testsHead= {Slots#[mut base.Label]}
   .let testsSum= {Slots#[mut base.Label]}
@@ -117,16 +105,10 @@ Detailss:{ #(g: mut Gui, header: mut Pane, tabs: mut Sections): mut Details -> B
   .let attenuators= {Slots#[mut Pane]}
   .let extensions= {Slots#[mut Pane]}
   .let data= {Slots#[mut Pane]}
-  .let place= {Slots#[mut base.Label]}
-  .let fix= {Slots#[mut Pane]}
-  .let fixRow= {Slots#[mut Pane]}
-  .let kind= {Slots#[mut base.Label]}
-  .let kindRow= {Slots#[mut Pane]}
-  .do{Block#(header
-    .button{b -> b .style(Theme.button) .uText(Opens#"Documentation") .action{b.openMenu{mm -> DocItems#(mm, g, g.shown.sel!, g.shown.desc.docs)}}}
-    .pane{:: .style(Theme.bare) .save main}
-    .label{:: .style(Theme.buttonLabel) .save caption}
-    .width 300, Void)}
+  .do{Block#(Header#(header,
+    {:: .style(Theme.bare) .save card},
+    {:: .pane{:: .style(Theme.bare) .save main} .pane{:: .style(Theme.bare) .save docs}},
+    {:: .save path}), Void)}
   .do{Block#(tabs
     .section.label{:: .style(Theme.label) .text "Output"}.and.border{:: .fill
       .center.uTextArea{:: .style(Theme.area) .fill .editable(False) .save area}
@@ -143,42 +125,39 @@ Detailss:{ #(g: mut Gui, header: mut Pane, tabs: mut Sections): mut Details -> B
     .section.label{:: .style(Theme.label) .text "Attenuators"}.and.pane{:: .save attenuators}
     .section.label{:: .style(Theme.label) .text "Extensions"}.and.pane{:: .save extensions}
     .section.label{:: .style(Theme.label) .text "Data"}.and.pane{:: .save data}
-    .section.label{:: .style(Theme.label) .text "Project"}.and.pane{a -> ProjectRows#(a, g, place, fix, fixRow, kind, kindRow).style(Theme.rows)}
     .expand(g.openTab), Void)}
   .let mainKey= {Keyeds#(main!)}
   .let logsKey= {Keyeds#(logs!)}
   .let attenuatorsKey= {Keyeds#(attenuators!)}
   .let extensionsKey= {Keyeds#(extensions!)}
   .let dataKey= {Keyeds#(data!)}
-  .let fixKey= {Keyeds#(fix!)}
+  .let cardKey= {Keyeds#(card!)}
+  .let docsKey= {Keyeds#(docs!)}
+  .let pathKey= {Keyeds#(path!)}
   .var[Out] shown= {Outs#("", {}, 0)}
   .var[Str] testsKey= {""}
   .return{mut DetailsState: Details{'self
     .update(s, p) -> Block#
       .let[Desc] d= {s.desc}
-      .let[Str] path= {p.path + " "}
-      .do{Caption.label(caption!, p.caption + ", " + (s.compiling ? { .then -> "compiling"; .else -> StateText#(d.state) }))}
-      .do{Block#[Void]
-        .let[Str] text= {MainText#(p, d)}
-        .return{mainKey.show(text, {h -> MainButton#(h, g, text) .pack})}}
+      .let[Str] of= {p.path + " "}
+      .do{cardKey.show(of + (p.name) + (Card.state(s, p)) + (s.isFixing.str) + (s.pictures.flow.map{i -> i.isEmpty ? { .then -> "-"; .else -> i!.version.str }}.join " "), {c -> Card#(c, g, s, p)})}
+      .do{mainKey.show(MainButton.text(p, d) + (d.state), {b -> MainButton#(b, g, MainButton.text(p, d), StateText#(d.state)).width 110 .height 33})}
+      .do{docsKey.show("docs " + (d.docs.flow.join " "), {b -> DocButton#(b, g, d.docs).width 150 .height 33})}
+      .do{pathKey.show(of, {b -> PathButton#(b, g, p.path)})}
       .do{self.output(g.output)}
-      .if{testsKey.get != (path + (d.tests))} .do{Block#[Void]
-        .do{testsKey.set(path + (d.tests))}
+      .if{testsKey.get != (of + (d.tests))} .do{Block#[Void]
+        .do{testsKey.set(of + (d.tests))}
         .let[List[Str]] lines= {d.tests.split("" |)}
         .do{Caption.label(testsHead!, lines.get 0)}
         .do{Caption.label(testsSum!, lines.opt 1 .orValue "")}
         .return{Block#(tests!.text(lines.size <= 2 ? { .then -> ""; .else -> lines.subList 2 .flow.join("" |) }), Void)}}
-      .do{logsKey.show(path + (d.logs.flow.map{l -> l.path.str}.join " "), {a -> LogRows#(a, g, d.logs).style(Theme.rows)})}
+      .do{logsKey.show(of + (d.logs.flow.map{l -> l.path.str}.join " "), {a -> LogRows#(a, g, d.logs).style(Theme.rows)})}
       .let[List[Str]] mains= {d.manifests.isEmpty ? { .then -> {}; .else -> Strs.union(d.mains, Strs.keys(p.info.softMap.get "attenuators")) }}
-      .do{attenuatorsKey.show(path + (mains.flow.join " ") + ";" + (d.attenuators.flow.join " ") + ((p.info.softMap.get "attenuators").str), {a -> AttenuatorRows#(a, g, p, d, mains).style(Theme.rows)})}
-      .do{extensionsKey.show(path + (d.claims.flow.map{c -> c.key}.join " "), {a -> ClaimRows#(a, d).style(Theme.rows)})}
+      .do{attenuatorsKey.show(of + (mains.flow.join " ") + ";" + (d.attenuators.flow.join " ") + ((p.info.softMap.get "attenuators").str), {a -> AttenuatorRows#(a, g, p, d, mains).style(Theme.rows)})}
+      .do{extensionsKey.show(of + (d.claims.flow.map{c -> c.key}.join " "), {a -> ClaimRows#(a, d).style(Theme.rows)})}
       .let[List[Str]] types= {Strs.union(d.dataTypes, Strs.keys(p.info.softMap.get "mounts"))}
       .let[List[Str]] datas= {Strs.sorted(s.projs.flow.filter{o -> o.kind == "data" && {o.name.isEmpty.not}}.map{o -> o.name}.list)}
-      .do{dataKey.show(path + (types.flow.join " ") + ";" + (d.dataTypes.flow.join " ") + ";" + (datas.flow.join " ") + ((p.info.softMap.get "mounts").str), {a -> DataRows#(a, g, p, datas, d.dataTypes, types).style(Theme.rows)})}
-      .do{Caption.label(place!, p.path)}
-      .do{Caption.label(kind!, "Kind: " + (p.kind), {Block#(kindRow!.pack, Void)})}
-      .let[Bool] offersFix= {p.busy.not && {s.isFixing.not}}
-      .return{fixKey.show("fix " + (offersFix.str), {a -> offersFix ? { .then -> a.button{:: .style(Theme.button) .text "Fix" .action{g.start(Planning#(g.shown.path))}}; .else -> a }.pack}, {Block#(fixRow!.pack, Void)})};
+      .return{dataKey.show(of + (types.flow.join " ") + ";" + (d.dataTypes.flow.join " ") + ";" + (datas.flow.join " ") + ((p.info.softMap.get "mounts").str), {a -> DataRows#(a, g, p, datas, d.dataTypes, types).style(Theme.rows)})};
     .output o -> Block#
       .let[Out] old= {shown.get}
       .do{shown.set o}
@@ -189,35 +168,4 @@ Detailss:{ #(g: mut Gui, header: mut Pane, tabs: mut Sections): mut Details -> B
       .if{o.dropped > (old.dropped)} .do{Block#(area!.keepLast(o.parts.flow.map{t -> t.size}.sum 0), Void)}
       .return{Void};
     }}
-  }
-ProjectRows:{ #(a: mut Pane, g: mut Gui, place: mut Slot[mut base.Label], fix: mut Slot[mut Pane], fixRow: mut Slot[mut Pane], kind: mut Slot[mut base.Label], kindRow: mut Slot[mut Pane]): mut Pane -> a
-  .label{:: .style(Theme.label) .save place}
-  .pane{:: .centered(False)
-    .button{:: .style(Theme.button) .text "Look again" .action{g.send{m -> m.refreshCache}}}
-    .button{:: .style(Theme.button) .text "Open folder" .action{Block#
-      .let[Str] path= {g.shown.path}
-      .return{g.do{u -> u.nonPortable.desk.open(FsPaths.fromStr path)}}}}
-    .button{:: .style(Theme.button) .text "Forget" .action{g.named{m, name -> m.forget name}}}
-    .button{:: .style(Theme.button) .text "Delete cache" .action{g.named{m, name -> m.deleteCache name}}}
-    .pane{:: .style(Theme.bare) .save fix}
-    .save fixRow}
-  .pane{:: .centered(False)
-    .button{:: .style(Theme.button) .text "idle" .action{g.named{m, name -> m.kindIdle name}}}
-    .button{:: .style(Theme.button) .text "code" .action{g.named{m, name -> m.kindCode name}}}
-    .button{:: .style(Theme.button) .text "data" .action{g.named{m, name -> m.kindData name}}}
-    .label{:: .style(Theme.label) .save kind}
-    .save kindRow}
-  }
-MainText:{ #(p: Proj, d: Desc): Str -> Block#[Str]
-  .if{p.busy} .return{"Terminate"}
-  .if{(d.state != "upToDate") || {d.mains.isEmpty} || {p.kind != "code"}} .return{"Compile"}
-  .return{"Run"}
-  }
-MainButton:{ #(h: mut Pane, g: mut Gui, text: Str): mut Pane -> Block#[mut Pane]
-  .if{text == "Terminate"} .return{h.button{:: .style(Theme.mainButton) .text text .action{g.terminate}}}
-  .if{text == "Compile"} .return{h.button{:: .style(Theme.mainButton) .text text .action{g.named{m, name -> m.compile name}}}}
-  .return{h.button{b -> b .style(Theme.mainButton) .uText(Opens#text) .action{b.openMenu{mm -> Block#
-    .let[Str] name= {g.shown.sel!.name}
-    .return{MenuItems#(mm, g, g.shown.desc.mains.flow.map{main -> Asks#(main, {m -> m.run(name, main)})}.list)}
-    }}}}
   }

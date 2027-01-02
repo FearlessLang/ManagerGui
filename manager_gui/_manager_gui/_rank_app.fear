@@ -51,7 +51,7 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
       .do{beat.set(beat.get + 1)}
       .if{beat.get.getRem 6 == 0} .do{g.tick}
       .return{Void}}})
-    .onActivate{g.refresh}
+    .onActivate{g.activated}
     .onClose{g.leave({})}
     .save frame
     .content.border{::
@@ -59,10 +59,10 @@ ManagerGui: Main, base.Shortcut[base.IconsFearless]{sys -> Block#
       .north.pane{:: .fill .save top}
       .center.pane{:: .fill .background(Theme.side).foreground(Theme.line).radius 0 .heightGap 6 .maxPerLine 9 .centered(False).stackScroll(True).mouse{:: .clicked{_, _, _, _, _ -> g.select ""}}.save tiles}
       .east.pane{:: .style(Theme.bare) .fill .centered(False)
-        .border{:: .width 610 .height 590
-          .north.pane{:: .fill .foreground(Theme.line).minPerLine 9 .centered(False).lineScroll(True).save header}
+        .border{::
+          .north.pane{:: .fill .centered(False).save header}
           .center.sections{:: .fill .style(Theme.sections) .tabs(True) .onTitleClick{ss, i -> Block#(g.tab i, ss.expand i, Void)} .save tabs}
-          }
+          .width 610 .height 590}
         .width 0 .save details}
       .south.pane{:: .fill .save bottom}
       }, g.started)}}
@@ -167,6 +167,7 @@ Gui:{
   mut .closed: Void;
   mut .tick: Void;
   mut .refresh: Void;
+  mut .activated: Void;
   mut .leave(last: Opt[Cmd]): Void;
   mut .shown: Scene;
   mut .output: Out;
@@ -371,6 +372,7 @@ Guis:{ #(sys: mut System, top: mut Slot[mut Pane], tiles: mut Slot[mut Pane], he
     .closeError -> Block#(refused.set(Strs.tail(refused.get)), self.render);
     .tab i -> openTab.set i;
     mut .selectedProj: Opt[Proj] -> Find#(projs.get, selected.get);
+    .activated -> sys.try#(sys.manager.iso.self, {m -> m.refreshCache}).run{ .ok _ -> self.refresh; .info e -> self.refuse(ErrText#e); };
     .refresh -> Block#
       .let got= {self.query{m -> Infos.list(m.metadata, m.names)}}
       .if{got.isEmpty} .return{Void}
@@ -552,10 +554,6 @@ PicturesOf:{
   }
 
 IsShortcut:{ #(file: Str): Bool -> file.lastIndexOf ".fapp" .match{ .some i -> i + 5 < (file.size) && {NameOk.all(file.sub(i + 5, file.size), "0123456789")}; .empty -> False } }
-DocItems:{ #(mm: mut Menu, g: mut Gui, p: Proj, docs: List[Str]): mut Menu -> Block#(
-  mm.style(Theme.menu),
-  docs.flow.for{d -> Block#(mm.item{:: .text d .action{g.do{s -> s.nonPortable.desk.open(PicturesOf.inside(p.path, ".fearless_out/_" + d + ".html"))}}}, Void)},
-  mm)}
 MenuItems:{ #(mm: mut Menu, g: mut Gui, items: List[Ask]): mut Menu -> Block#(
   mm.style(Theme.menu),
   items.flow.for{a -> Block#(mm.item{:: .text(a.caption) .action{g.send(a.cmd)}}, Void)},
