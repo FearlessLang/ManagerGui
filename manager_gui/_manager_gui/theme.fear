@@ -1,0 +1,41 @@
+Theme:{
+  .ink: Color -> Color.rgb(104, 74, 50);
+  .strongInk: Color -> Color.rgb(84, 54, 32);
+  .faintInk: Color -> Color.rgb(142, 104, 72);
+  .line: Color -> Color.rgb(196, 166, 134);
+  .paper: Color -> Color.rgb(252, 247, 238);
+  .page: Color -> Color.rgb(255, 253, 248);
+  .side: Color -> Color.rgb(249, 240, 226);
+  .bar: Color -> Color.rgb(128, 113, 101);
+  .accent: Color -> Color.rgb(198, 86, 60);
+  .over: Color -> Color.rgb(251, 226, 197);
+  .chosen: Color -> Color.rgb(245, 200, 160);
+  .pressed: Color -> Color.rgb(233, 160, 116);
+  .bare: mut base.Scope[Pane] -> {p -> p.topInset 0 .bottomInset 0 .leftInset 0 .rightInset 0};
+  .topBar: mut base.Scope[Pane] -> {p -> p.background(this.bar).foreground(this.line).radius 0 .widthGap 2 .heightGap 2 .topInset 1 .bottomInset 1};
+  .barLine: mut base.Scope[Pane] -> {p -> this.bare.run p .radius 0 .width 1 .height 24 .background(this.line)};
+  .barButton: mut base.Scope[base.Button] -> {b -> b.background(this.bar).foreground(this.page).radius 4 .topInset 0 .bottomInset 0 .leftInset 5 .rightInset 5 .aboveBaseline(+1.15soft) .belowBaseline(+0.60soft) .textHeight 12};
+  .dialog: mut base.Scope[Pane] -> {p -> p.background(this.paper).radius 0 .topInset 6 .widthGap 4};
+  .button: mut base.Scope[base.Button] -> {b -> this.flat(b, Color.rgb(236, 214, 184), this.strongInk)};
+  .mainButton: mut base.Scope[base.Button] -> {b -> this.flat(b, this.accent, this.page)};
+  .flat(b: mut base.Button, back: Color, ink: Color): mut base.Button -> b.background back .foreground ink .radius 8 .topInset 0 .bottomInset 0 .leftInset 12 .rightInset 12 .aboveBaseline(+1.50soft) .belowBaseline(+1.00soft) .textHeight 13;
+  .label: mut base.Scope[base.Label] -> {l -> l.foreground(this.ink).textHeight 13};
+  .buttonLabel: mut base.Scope[base.Label] -> {l -> this.label.run l .topInset 0 .bottomInset 0 .aboveBaseline(+1.50soft) .belowBaseline(+1.00soft)};
+  .name: mut base.Scope[base.Label] -> {l -> l.foreground(this.strongInk).textHeight 12 .topInset 0 .bottomInset 0 .leftInset 0 .rightInset 0};
+  .state: mut base.Scope[base.Label] -> {l -> this.name.run l .foreground(this.faintInk).textHeight 11};
+  .menu: mut base.Scope[Menu] -> {m -> m.background(this.page).foreground(this.strongInk).highlight(this.accent)};
+  .sections: mut base.Scope[Sections] -> {s -> s.background(this.page).foreground(this.ink)};
+  .rows: mut base.Scope[Pane] -> {p -> p.fill.foreground(this.line).maxPerLine 1 .centered(False).stackScroll(True).lineScroll(True).width 300 .height 100};
+  .area: mut base.Scope[UTextArea] -> {a -> a.background(this.page).foreground(this.strongInk).textHeight 13 .radius 8};
+  .textArea: mut base.Scope[base.TextArea] -> {a -> a.background(this.page).foreground(this.strongInk).textHeight 13 .radius 8};
+  .field: mut base.Scope[base.TextField] -> {a -> a.background(this.page).foreground(this.strongInk).textHeight 13 .radius 8};
+  }
+Opens:{ #(text: Str): UStr -> (text + "  ").u "25BE" }
+Bold:{
+  #(text: Str): UStr -> (0 =~~ (text.size)).flow.map{i -> this.letter(text.sub(i, i + 1))}.join("".u);
+  .letter(c: Str): UStr -> "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".indexOf c .match{
+    .some i -> "".u("1D" + (this.digit(i + 1492 .getTruncDiv 256)) + (this.digit(i + 1492 .getTruncDiv 16 .getRem 16)) + (this.digit(i + 1492 .getRem 16)));
+    .empty -> c.u;
+    };
+  .digit(n: Nat): Str -> "0123456789ABCDEF".sub(n, n + 1);
+  }

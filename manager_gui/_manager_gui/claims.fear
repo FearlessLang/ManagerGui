@@ -21,11 +21,11 @@ ClaimsOf:{
   }
 ClaimRows:{ #(a: mut Pane, d: Desc): mut Pane -> Block#(
   d.mains.flow.filter{main -> d.claims.flow.any{c -> c.main == main}}.for{main -> Block#(a.pane{r -> Block#[mut Pane]
-    .do{Block#(r.centered(False).label{:: .text(main + ":")}, Void)}
+    .do{Block#(r.centered(False).label{:: .style(Theme.label) .text(main + ":")}, Void)}
     .do{d.claims.flow.filter{c -> c.main == main}.for{c -> Block#(r.pane{i -> Block#[mut Pane]
       .do{Block#(i.maxPerLine 1, Void)}
       .if{c.image.isSome} .do{Block#(i.picture{:: .image(c.image!) .width 48 .height 48}, Void)}
-      .return{i.label{:: .text("." + (c.extension))}.pack}
+      .return{i.label{:: .style(Theme.label) .text("." + (c.extension))}.pack}
       }, Void)}}
     .return{r.pack}
     }, Void)},
